@@ -1,51 +1,54 @@
 # Mathematician Humanizer v2
 
-阅读数学论文，重建证明依赖与方法动机，生成有原文依据、推导连贯的讲解。支持中文和英文，也可用于已有数学文本的改写。当前版本：**2.0.2**。
+English · [简体中文](README.zh-CN.md)
 
-表达规则改编自 [Humanizer 3.1.0](https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8)，保留全部 26 项主题及 [Siqi Chen（2025）的 MIT 通知](references/upstream-LICENSE.txt)；本项目增补数学理解协议和论证习惯。
+Read a math paper, trace how its proof works, and write an explanation grounded in the source. Mathematician Humanizer reconstructs the dependencies between lemmas and the reasons behind key proof choices. It also helps revise existing mathematical writing in English or Chinese. Current version: **2.0.2**.
 
-[在线使用](https://mathematician-humanizer.proffitteoy.chatgpt.site/) · [快速开始](#快速开始) · [示例](#讲解示例) · [文档](#文档) · [变更记录](CHANGELOG.md)
+The writing rules adapt [Humanizer 3.1.0](https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8) and retain its 26 editorial topics and [Siqi Chen’s 2025 MIT notice](references/upstream-LICENSE.txt).
 
-## 快速开始
+[Use online](https://mathematician-humanizer.proffitteoy.chatgpt.site/) · [Quick start](#quick-start) · [Examples](#examples) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
-在 ChatGPT 或 Codex 中启用 **Mathematician Humanizer v2** 插件，附上论文原文或已核对的提取文本，并说明读者背景：
+## Quick start
+
+Enable **Mathematician Humanizer v2** in ChatGPT or Codex. Attach the paper or a checked text extraction, and tell the assistant what the reader already knows. For example:
 
 ```text
-阅读这篇论文，准确记录主要定理的条件与结论，
-先检索并阅读相关原始资料，比较方法及其适用条件，
-重建关键引理的依赖和作用，再面向熟悉线性代数的读者生成讲解。
-直接展开推导，区分作者明说的动机与数学重建。
-短等式优先行内排版，独立公式只保留主要结论和关键推导。
+Read this paper and state the main theorems, including their hypotheses.
+Find and read the relevant primary sources. Compare their methods and when they apply.
+Trace which lemmas the proof depends on and what each one does.
+Explain the argument to a reader who knows linear algebra. Work through the key steps,
+and distinguish the authors’ stated reasons from your reconstruction of their choices.
+Keep short equations inline and display only the main results and essential derivations.
 ```
 
-已有插件继续使用原连接。首次连接由 Sites 完成 OAuth 身份验证；使用 `get_writing_guide` 可查看完整规则。当前聊天若仍显示旧的三个入口，重新打开聊天或扫描工具。站点的实际版本与来源提交见[服务状态](https://mathematician-humanizer.proffitteoy.chatgpt.site/health)。
+If the plugin is already connected, keep using that connection. New connections authenticate through Sites OAuth. Use `get_writing_guide` for the full guide. If your chat still lists only the three legacy tools, reopen it or rescan the tools. The [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) shows the deployed version and source commit.
 
-也可让支持本地 skill 的助手读取 [SKILL.md](SKILL.md)，安装后通过 `$mathematician-humanizer` 调用。完整安装步骤见[本地 skill 安装](docs/architecture.md#本地-skill-安装)。
+For an assistant that supports local skills, install [SKILL.md](SKILL.md) and invoke `$mathematician-humanizer`. See the [local installation instructions](docs/architecture.md#本地-skill-安装).
 
-## 讲解示例
+## Examples
 
-对最小二乘唯一性的说明可以直接连接数学对象与证明机制：
+Here is how the workflow connects the mathematical objects to the argument, using uniqueness in least squares:
 
-> 正交投影确定唯一的最优拟合向量。恢复系数时，沿矩阵的核移动不会改变拟合结果，因此所有最优系数组成核的一个平移。满列秩使核只含零向量，系数随之唯一。
+> Orthogonal projection onto the column space determines the unique best-fit vector. Any two coefficient vectors that produce that fit differ by a vector in the kernel, so the set of minimizers is a translate of the kernel. With full column rank the kernel is trivial, so the coefficients are unique too.
 
-讲解正文直接陈述条件、用途和推导。短符号与等式优先行内排版，默认全文最多 **3 个独立公式块**；必要推导与受保护原文形成的例外应明确记录。工具提供真实计数和位置，供模型结合内容复核。
+Build each paragraph around a complete step of the argument: the condition it uses, the deduction, and the result. Keep short equations inline. The default is at most **three display-math blocks** per piece; record exceptions for necessary derivations or source text that must stay intact. The tools report the actual counts and locations for review.
 
-段落围绕完整论证展开，让条件、关键推导和结果连起来。用户要求调研时先实际查资料，记录独立作品与读取范围；同一文章的镜像和版本合并处理。检索由调用助手使用可用工具执行，MCP 本身只准备任务和检查工作材料。
+When a task calls for research, the assistant searches for and reads relevant sources, records the distinct works it consulted and what it could read, and counts mirrors or versions of the same work only once. The MCP service prepares the tasks and checks the supporting material; the assistant does the searching and reading with its available tools.
 
-- [同题改写](examples/rewrite.md)：完整原稿、终稿与内容保护回执。
-- [论证结构示例](examples/argument.md)：原文锚点、依赖图、阶段任务及审核门槛。
+- [Before-and-after rewrite](examples/rewrite.md): source draft, final text, and a receipt for protected content.
+- [Proof walkthrough](examples/argument.md): passages from the source, a dependency graph, staged tasks, and review checks.
 
-这些是可检查的小型演示。真实论文的独立数学审阅与读者评价仍待完成。
+These are small, inspectable examples. Independent mathematical review and reader evaluation on real papers are still pending. The workflow focuses on mathematics. It can also help with theorem- or derivation-heavy material in adjacent fields such as computer science and data science, but it does not currently offer workflows tailored to other disciplines.
 
-## 运行方式
+## Ways to run it
 
-| 方式 | 适用任务 | 环境与数据处理 |
+| Mode | Use it for | Environment and data handling |
 |---|---|---|
-| 在线插件 | 论文阅读、阶段讲解、证据检查与表层测量 | Sites OAuth；每次调用携带原文，应用不保存论文 |
-| 独立 skill | 使用助手阅读材料和改写文本 | 无需 Python；自动测量需另接工具 |
-| 本地 Python / MCP | 本地解析、证据图、统计与审核 | Python 3.11+；PDF/MCP 为可选依赖，材料留在本地进程 |
+| Hosted plugin | Reading papers, staged explanations, evidence checks, and writing measurements | Sites OAuth; each call includes the source text, which the application does not store |
+| Standalone skill | Reading source material and revising text with an assistant | No Python required; automated measurements require a separate tool |
+| Local Python / MCP | Parsing, evidence graphs, measurements, and review | Python 3.11+; PDF and MCP support are optional; material stays in the local process |
 
-### 本地工具
+### Local CLI and MCP
 
 ```sh
 git clone https://github.com/proffitteoy/Mathematician-Humanizer.git
@@ -55,56 +58,56 @@ style-compiler read-paper examples/argument.tex -o paper.json
 style-compiler reconstruct paper.json examples/argument.annotations.json
 ```
 
-最后一条命令返回主定理的前置节点顺序和实际检查结果。回执文件拒绝覆盖，重复运行时选择新路径。完整工作流与预期输出见[可重放例子](examples/argument.md)。
+The last command returns the order of the main theorem’s prerequisites and the check results. Receipts are never overwritten; choose a new path when rerunning. See the [replayable example](examples/argument.md) for the full workflow and expected output.
 
-本地 MCP 默认使用 stdio：
+Local MCP uses stdio by default:
 
 ```sh
 mathematician-humanizer-mcp --resources .
 ```
 
-### 公网 MCP
+### Hosted MCP
 
 ```text
 https://mathematician-humanizer.proffitteoy.chatgpt.site/mcp
 ```
 
-服务使用 Streamable HTTP，Sites 负责 OAuth 验证，无需另配模型 API 密钥。网页公开访问与 MCP 的连接认证分别处理；匿名 MCP 请求会返回 OAuth 发现信息。
+The service uses Streamable HTTP. Sites handles OAuth, so you do not need a separate model API key. The website is public, but MCP connections require authentication. Unauthenticated MCP requests receive OAuth discovery information.
 
-工具覆盖原文解析与重读、证明依赖检查、七阶段任务、数学审查回执、表层测量及兼容改写入口。精确参数、九个工具的区别和本地接口见[运行协议](docs/architecture.md#工具与输入)。
+The nine tools cover source parsing and rereading, proof-dependency checks, seven-stage tasks, mathematical review receipts, writing measurements, and backwards-compatible rewrite entry points. See the [runtime guide](docs/architecture.md#工具与输入) for exact parameters and local interfaces.
 
-公网论文输入使用 `paper={"text":"原文","format":"latex","source":"来源标识"}`，也可提供有序 `chunks` 数组。单篇上限 2,000,000 个 Unicode 码点，请求另受 8 MiB 限制。PDF 应先本地提取并核对公式；客户端和托管平台按各自策略处理请求。
+Send a paper as `paper={"text":"Source text","format":"latex","source":"Source identifier"}` or supply an ordered `chunks` array. A paper can contain up to 2,000,000 Unicode code points, and the request has a separate 8 MiB limit. Extract PDFs locally and verify the equations before submitting text. The client and hosting platform handle requests under their respective policies.
 
-## 验证范围
+## What the checks cover
 
-解析器保留原文和位置；模型标注数学依赖，程序核对引文、环路、阅读覆盖与审核回执。数学解释和终稿由调用模型完成，证明正确性仍需内容审阅。
+The parser retains the source text and its positions. The model annotates dependencies; the program checks quotations, graph cycles, reading coverage, and review receipts. The calling model writes the explanation and final draft. Mathematical correctness still needs review of the argument itself.
 
-统计反馈报告当前稿的实际观察量。独立公式数量与句型提示属于表达检查，不用来推断作者身份或给文章打分。固定语言学解析器仅在本地使用；三篇真实论文的盲评与消融方案见[评价计划](docs/prompt-engineering.md#工程与行为评价)。
+Writing measurements describe the current draft. Display-math counts and sentence-pattern flags give editors things to check; they do not score the draft or identify its author. The pinned linguistic parser runs only locally. The [evaluation plan](docs/prompt-engineering.md#工程与行为评价) describes a blind reader study and ablation tests on three real papers.
 
-## 文档
+## Documentation
 
-| 文档 | 内容 |
+| Document | Contents |
 |---|---|
-| [SKILL.md](SKILL.md) | 助手的完整工作流、表达规则与示例 |
-| [数学理解协议](references/mathematical-understanding.md) | MAR、原文锚点与阶段交接 |
-| [安装与运行协议](docs/architecture.md) | 安装、工具参数、输入限制与维护命令 |
-| [Prompt 工程](docs/prompt-engineering.md) | 阶段合同、动机重建与评价方法 |
-| [数学理解的研究依据](docs/proof-understanding-research.md) | 独立原始资料、方法比较、限制及 Cauchy 定理案例 |
-| [研究与来源](docs/research.md) | 冻结统计、规则依据及证据范围 |
-| [验收条件](docs/ACCEPTANCE.zh.md) | 数学内容、表达与工程检查标准 |
+| [SKILL.md](SKILL.md) | Complete assistant workflow, writing rules, and examples |
+| [Mathematical understanding protocol](references/mathematical-understanding.md) | MAR, pointers to the source text, and handoffs between stages |
+| [Installation and runtime guide](docs/architecture.md) | Setup, tool parameters, input limits, and maintenance commands |
+| [Prompt engineering](docs/prompt-engineering.md) | Stage requirements, reconstructing proof motivations, and evaluation methods |
+| [Research on proof understanding](docs/proof-understanding-research.md) | Independent primary sources, method comparisons and limitations, and a Cauchy theorem case study |
+| [Research and sources](docs/research.md) | Frozen statistics, rationale for the rules, and scope of the evidence |
+| [Acceptance criteria](docs/ACCEPTANCE.zh.md) | Mathematical, editorial, and engineering checks |
 
-## 开发与反馈
+## Development and feedback
 
-报告问题时请附最小原文、读者背景、实际输出和需要修正的位置。涉及数学错误时，附上条件、证明步骤或原文证据。
+When reporting a problem, include the smallest relevant source excerpt, what the intended reader knows, the output you got, and the passage that needs correction. For a mathematical error, point to the hypothesis, proof step, or source passage at issue.
 
 ```sh
 python -m unittest discover -s tests -v
 ```
 
-维护者还需核对生成卡、文档链接和示例回执；托管构建与跨运行时对照命令见[运行协议](docs/architecture.md#维护与发布)。
+Maintainers should also verify the generated cards, documentation links, and example receipts. See the [runtime guide](docs/architecture.md#维护与发布) for hosted builds and cross-runtime checks.
 
-## 来源与许可
+## Attribution and licensing
 
-Humanizer 的 26 项主题、编号与分组及部分通用工作流来自固定上游版本。数学理解协议、测量实现和示例由本项目增补，参考数学博客统一以 **one of the mathematicians** 代指。
+The 26 editorial topics, their numbering and grouping, and parts of the general workflow are adapted from [Humanizer 3.1.0](https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8). This project adds the mathematical understanding protocol, measurement implementation, and examples. Reference math blogs are collectively referred to as **one of the mathematicians**.
 
-完整上游版权与许可随技能和站点分发。该许可适用于沿用和改编内容；仓库其他代码尚未声明统一授权。
+**There is no repository-wide MIT or other open-source license.** No general license is granted for the project’s original material. Material reused or adapted from Humanizer remains subject to the [upstream MIT license and copyright notice](references/upstream-LICENSE.txt), which is included in distributions of the skill and site. Other third-party material is subject to its own stated terms.
