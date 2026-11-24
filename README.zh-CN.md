@@ -111,4 +111,4 @@ python -m unittest discover -s tests -v
 
 Humanizer 的 26 项主题、编号与分组及部分通用工作流来自固定上游版本。数学理解协议、测量实现和示例由本项目增补，参考数学博客统一以 **one of the mathematicians** 代指。
 
-**本仓库整体不采用 MIT 许可，也未授予仓库级开源许可。** 本项目的原创内容未获统一授权。来自 Humanizer 的内容（包括本项目沿用和改编的部分）仍按[上游 MIT 许可及版权声明](references/upstream-LICENSE.txt)分发。其他第三方内容适用各自标明的条款。
+**本项目的原创内容采用 [MIT 许可](LICENSE)。** 来自 Humanizer 的内容（包括本项目沿用和改编的部分）仍按[上游 MIT 许可及版权声明](references/upstream-LICENSE.txt)分发。其他第三方内容适用各自标明的条款。
