@@ -32,8 +32,7 @@ export async function parseDocument(text, format = 'latex', source = 'caller-sup
   const document_id = await sha(text), offsets = indexed(text);
   let view = text, headings = [], spans = [], warnings = [];
   const mask = pattern => { view = view.replace(pattern, m => m.replace(/[^\n]/g, ' ')); };
-  const aliases = { thm: 'theorem', lem: 'lemma', prop: 'proposition', cor: 'corollary', defn: 'definition', def: 'definition', 定理: 'theorem', 引理: 'lemma', 命题: 'proposition', 推论: 'corollary', 定义: 'definition', 证明: 'proof' };
-  const kinds = ['theorem', 'lemma', 'proposition', 'corollary', 'definition', 'remark', 'proof'];
+  const aliases = DATA.node_aliases, kinds = DATA.node_kinds;
   if (format === 'latex') {
     mask(/\\begin\{(verbatim\*?|lstlisting|minted)\}.*?\\end\{\1\}/gms);
     mask(/(?<!\\)%[^\n]*/gm);
@@ -109,7 +108,7 @@ export async function reconstruct(document, annotations, targets = null) {
   for (const edge of edges) {
     const a = edge.from, b = edge.to, key = JSON.stringify([a, b]);
     if (!nodes.has(a) || !nodes.has(b) || a === b || seen.has(key)) throw Error('Unknown, self-referential or duplicate proof dependency');
-    if (!['construction', 'reduction', 'estimate', 'contradiction', 'local_to_global', 'necessity', 'sufficiency', 'application', 'definition'].includes(edge.kind) || !nonempty(edge.role) || !['explicit_source', 'reconstruction'].includes(edge.basis)) throw Error('Dependency needs a mathematical kind, role and basis');
+    if (!DATA.relations.includes(edge.kind) || !nonempty(edge.role) || !['explicit_source', 'reconstruction'].includes(edge.basis)) throw Error('Dependency needs a mathematical kind, role and basis');
     ev(edge.evidence); seen.add(key); parents.get(b).push(a); children.get(a).push(b);
   }
   const degrees = new Map([...parents].map(([k, v]) => [k, v.length])), ready = [...nodes.keys()].filter(k => degrees.get(k) === 0), order = [];
@@ -124,7 +123,7 @@ export async function reconstruct(document, annotations, targets = null) {
   if (cursor < cp(document.text).length) unread.push({ start: cursor, end: cp(document.text).length });
   if (unread.length) findings.push({ id: 'incomplete_source_reading', ranges: unread, requires: 'Re-read and register missing source ranges; coverage records are model declarations, not proof of comprehension' });
   for (const [i, claim] of claims.entries()) {
-    if (!['author_motivation', 'mathematical_motivation', 'historical_origin', 'method_difference', 'limitation', 'transferable_idea', 'innovation'].includes(claim.kind) || !nonempty(claim.text) || !Array.isArray(claim.nodes) || !claim.nodes.length || claim.nodes.some(n => !nodes.has(n))) throw Error('Unsupported conceptual claim or mathematical steps');
+    if (!DATA.claim_kinds.includes(claim.kind) || !nonempty(claim.text) || !Array.isArray(claim.nodes) || !claim.nodes.length || claim.nodes.some(n => !nodes.has(n))) throw Error('Unsupported conceptual claim or mathematical steps');
     ev(claim.evidence);
     if (!['explicit_source', 'reconstruction', 'unverified'].includes(claim.basis)) throw Error('Claim needs an explicit evidence basis');
     if (['author_motivation', 'historical_origin', 'innovation'].includes(claim.kind) && claim.basis !== 'explicit_source') findings.push({ id: 'unsupported_attribution', claim: i, requires: 'Use an explicit source or label the explanation as a mathematical reconstruction' });
@@ -264,8 +263,11 @@ async function protect(baseline, candidate) {
     status: blockers.length ? 'BLOCKED_PROTECTED_CHANGE' : warnings.length ? 'REVIEW_REQUIRED' : 'NO_MECHANICAL_FINDINGS', semantic_equivalence_proven: false, quality_or_authorship_score: null,
     limits: 'Hosted protection checks exact code/math/quotes/URLs and flags prose differences; use local check for its additional lexical diagnostics' };
 }
-async function audit(document, annotations, baseline, candidate, { language = 'zh', genre = 'math_exposition', reader = 'unspecified', reference_source = null, review = null } = {}) {
-  const graph = await reconstruct(document, annotations), protection = await protect(baseline, candidate); let accepted = false;
+async function audit(document, annotations, baseline, candidate, options = {}) {
+  return auditReconstruction(await reconstruct(document, annotations), document, annotations, baseline, candidate, options);
+}
+async function auditReconstruction(graph, document, annotations, baseline, candidate, { language = 'zh', genre = 'math_exposition', reader = 'unspecified', reference_source = null, review = null } = {}) {
+  const protection = await protect(baseline, candidate); let accepted = false;
   if (review !== null) {
     if (review.document_id !== document.document_id || review.candidate_sha256 !== await sha(candidate) || review.reconstruction_sha256 !== graph.reconstruction_sha256) throw Error('Review is stale for this draft, source or reconstruction');
     const checks = review.checks ?? [], required = ['hypotheses', 'dependencies', 'mechanisms', 'attribution', 'scope'];
@@ -315,6 +317,7 @@ function validate(value, schema, path = 'arguments') {
 const guide = () => `Original source: ${DATA.repository}\nPinned revision: ${DATA.commit}\nSkill version: ${DATA.version}\n\n${DATA.documents.skill}`;
 async function prepareTask(args, document) {
   const { stage, annotations, reader = 'unspecified', known_nodes = [], baseline, candidate } = args;
+  let graph;
   const result = { schema: 'mathematical-task/1', prompt_version: DATA.prompt_version, stage, controller: DATA.controller, instruction: DATA.prompts[stage], document_id: document.document_id, reader,
     source_index: document.nodes.map(n => Object.fromEntries(['id', 'kind', 'start', 'end', 'section'].map(k => [k, n[k]]))), sections: document.sections, source_warnings: document.warnings,
     source_access: 'Stateless service: supply the same original paper on each call; read exact spans with read_paper_source. An index is not proof of reading.' };
@@ -322,7 +325,8 @@ async function prepareTask(args, document) {
   if (['structure', 'proof'].includes(stage) && annotations) { if (annotations.document_id !== document.document_id) throw Error('Starting annotations belong to another document'); result.starting_annotations = annotations; }
   if (['motivation', 'exposition', 'mathematical_audit', 'editorial'].includes(stage) || (stage === 'literature' && annotations != null)) {
     if (!annotations) throw Error('This stage requires evidence-bound annotations');
-    const graph = await reconstruct(document, annotations), known = new Set(known_nodes);
+    graph = await reconstruct(document, annotations);
+    const known = new Set(known_nodes);
     if ([...known].some(k => !graph.nodes.some(n => n.id === k))) throw Error('Reader knowledge refers to unknown nodes');
     if (['exposition', 'editorial'].includes(stage) && graph.findings.length) throw Error('Resolve proof/attribution findings before writing or polishing');
     Object.assign(result, { reconstruction: graph, explanation_order: graph.prerequisite_order.filter(n => !known.has(n)), known_nodes: [...known].sort() });
@@ -330,7 +334,7 @@ async function prepareTask(args, document) {
   if (['mathematical_audit', 'editorial'].includes(stage)) { if (typeof candidate !== 'string' || typeof baseline !== 'string') throw Error('Provide candidate and protected baseline'); Object.assign(result, { candidate, baseline }); }
   if (stage === 'editorial') {
     if (args.audit?.candidate_sha256 !== await sha(candidate)) throw Error('Editorial task requires a current audit');
-    const s = args.audit.statistics ?? {}, checked = await audit(document, annotations, baseline, candidate, { language: s.language, genre: s.genre, reader: s.reader, reference_source: s.reference_source, review: args.audit.mathematics?.review });
+    const s = args.audit.statistics ?? {}, checked = await auditReconstruction(graph, document, annotations, baseline, candidate, { language: s.language, genre: s.genre, reader: s.reader, reference_source: s.reference_source, review: args.audit.mathematics?.review });
     if (!checked.editorial_revision_allowed || !same(s, checked.statistics)) throw Error('Current mathematics/measurement audit has not cleared editorial revision');
     result.audit = checked; result.measured_feedback = checked.statistics;
   }
