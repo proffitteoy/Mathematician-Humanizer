@@ -60,7 +60,7 @@ MCP 适配层的构建与协议测试、ChatGPT 的工具扫描与实际调用�
 
 ### 本地 MCP
 
-安装 `.[mcp]` 后运行 `mathematician-humanizer-mcp --resources .`，默认 stdio；`--transport streamable-http` 仅监听 `127.0.0.1:8765/mcp`。资源根固定由启动者指定，参考工具仅允许四个命名资源，不暴露任意文件读取。PDF 提取另装 `.[pdf]`，用 CLI 在本地执行，不通过 MCP 读取任意服务端路径。
+安装 `.[mcp]` 后运行 `mathematician-humanizer-mcp --resources .`，默认 stdio；`--transport streamable-http` 仅监听 `127.0.0.1:8765/mcp`。资源根固定由启动者指定，参考工具仅允许五个命名资源，不暴露任意文件读取。PDF 提取另装 `.[pdf]`，用 CLI 在本地执行，不通过 MCP 读取任意服务端路径。
 
 `analyze_paper` 接收原文并在进程内建立索引；`upload_paper_chunk` 支持 0 起始索引、乱序传输和一致重试，拼接不加换行。最多 16 个未完成上传、64 份文档、每份 2,000,000 码点；超限明确拒绝，不静默截断。重启清空内存，没有自动远端上传或落盘。HTTP 部署到公网仍需单独设计认证、隔离和资源限制，本实现不自动做该部署。
 
@@ -111,20 +111,26 @@ node --test site/test.mjs
 | `math_reader/document.py` | 原文身份、数学环境/标题、编号引用候选、可选 PDF 页码 |
 | `math_reader/graph.py` | 精确证据、DAG、必要闭包、阅读覆盖、MAR 与归属检查 |
 | `math_exposition/prompts.py` | 总控与七个可独立调用的阶段 Prompt，显式版本 |
-| `math_exposition/workflow.py` | 任务门槛、数学审查回执、真实统计反馈与保护审核 |
+| `math_exposition/workflow.py` | 任务门槛、数学审查回执及数学/统计/保护审核编排 |
 | `math_exposition/mcp.py` | 本地 MCP 传输、内存原文与分块接口 |
 | `segmentation.py`、`features.py` | 原始码点跨度、8 项字级/句段测量与缺失原因 |
 | `contracts.py`、`surface.py` | 不变文本、来源身份和保留缺口的投影；内部研究合同 |
 | `linguistic/` | 71 项 POS/依存/词汇观测；可选固定本地 Stanza 适配器 |
 | `statistics.py` | 文档先在分量内合并，再对分量等权；来源内配对与探索性区间 |
-| `profiles.py` | 核对冻结输入，编译参考博客风格卡与中文统计补充 |
-| `editorial.py` | 不修改文本的差异与内容保护检查 |
+| `profiles.py` | 统一核对冻结输入字节、筛选 TRAIN/DEV 支持特征，编译两张风格卡 |
+| `editorial.py` | 当前稿统计反馈、显式来源比较、版式与内容保护检查，不修改文本 |
 | `english.py` | 可选的固定英语量测，与参考博客英语条件参考比较 |
 | `style_compiler/cli.py` | 保留四个统计命令，增加 read-paper、reconstruct、prepare-explanation、audit-exposition |
 
 依赖方向为 `contracts/segmentation → features/surface → linguistic`；统计与风格卡生成不用解析器。无模型、语料或联网操作发生在 import 时。
 
 理解层的依赖方向为 `document → graph → workflow → mcp/cli`。workflow 复用现有 features/editorial，统计模块不反向依赖数学理解。无需为每个 Prompt 新建模型类型、调度器或数据库。
+
+统计反馈的实现由 `style_compiler.editorial.statistical_feedback` 所有，workflow 编排审核，本地 MCP 和站点构建直接调用统计模块。`profiles.verified_research_input` 只核验调用方提供的字节：本地命令读取工作区文件，站点构建仍读取固定提交的 Git blob。`supported_surface_features` 统一筛选冻结结果中 TRAIN 与 DEV 均支持的观察，风格卡保留原有来源范围、特征唯一性和方向检查。
+
+CLI 的阶段选项直接取自 `PROMPTS`；Worker 的数学节点种类、别名、依赖关系和概念归属类型通过既有构建 DATA 从 Python 合同导出。跨运行时算法继续分别实现，并用 Python 生成的 goldens 对照，不再手工维护这些同义清单。导出的合同来自当前检出的 Python 源码，因此发布前仍须先提交，再构建；分发文档继续按 Git blob 固定来源。
+
+`prepare_stage` 需要图时由 `reconstruct` 完成原文及证据校验，其余阶段直接校验原文。编辑阶段复用当前调用刚重建的图，继续重算数学审核、内容保护和当前稿统计；公开审核入口仍独立重建。内部审核函数不接收工具参数或旧回执中的图，不能以通过布尔值绕过检查。Worker 使用相同的编排边界。
 
 ## 数学理解 CLI 与回执
 

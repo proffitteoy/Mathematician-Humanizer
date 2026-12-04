@@ -65,7 +65,7 @@ class DeliveryTests(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((ROOT / "research" / name).read_bytes()).hexdigest(), entry["sha256"])
 
     def test_markdown_local_links_exist(self):
-        paths = [ROOT / "README.md", ROOT / "SKILL.md", *(ROOT / "docs").glob("*.md"),
+        paths = [*ROOT.glob("README*.md"), ROOT / "SKILL.md", *(ROOT / "docs").glob("*.md"),
                  *(ROOT / "references").rglob("*.md"),
                  *(ROOT / "examples").rglob("*.md")]
         for path in paths:
