@@ -1,68 +1,20 @@
 """Prepare evidence-bound tasks and keep mathematical and statistical audits separate."""
-import hashlib
-import json
-from pathlib import Path
-
 from math_reader.document import validate_document
 from math_reader.graph import reconstruct, validate_evidence
-from style_compiler.contracts import Context, Document, Leakage, Provenance, text_hash
-from style_compiler.editorial import DISPLAY_MATH_LIMIT, lint, presentation
-from style_compiler.features import extract
-
-
-def statistical_feedback(text, language="zh", genre="math_exposition", reader="unspecified",
-                         research=None, reference_source=None):
-    if language not in {"zh", "en"}:
-        raise ValueError("Language must be zh or en")
-    if reference_source not in {None, "baike", "web"}:
-        raise ValueError("Chinese reference source must be explicitly baike or web")
-    result = {"schema": "editorial-feedback/1", "text_sha256": text_hash(text),
-              "language": language, "genre": genre, "reader": reader, "comparisons": [],
-              "reference_source": reference_source,
-              "presentation": presentation(text),
-              "quality_score": None,
-              "limits": "Operational measurements locate review candidates; do not infer semantic paragraphs, missing conditions or prose quality"}
-    if language == "en":
-        result.update(status="unavailable", reason="Use style-compiler-english with pinned local models and its English contract; Chinese bands are not applicable")
-        return result
-    identity = text_hash(text)
-    document = Document(identity, text, Context(language, genre, "unknown", "editorial_feedback"),
-                        Provenance("unknown", identity, "caller-supplied draft", False, False),
-                        Leakage(identity, identity, identity, identity))
-    measured = extract(document)
-    result.update(status="measured", measurement=measured)
-    # Preserve exact locations for local review rather than inventing semantic diagnoses.
-    lengths = [s["content_chars"] for s in measured["sentences"]]
-    extremes = {min(lengths), max(lengths)} if lengths else set()
-    result["review_locations"] = [s for s in measured["sentences"]
-                                  if s["content_chars"] in extremes]
-    result["reference_status"] = "not_selected"
-    if research is not None and reference_source is not None:
-        research = Path(research)
-        manifest = json.loads((research / "manifest.json").read_text(encoding="utf-8"))
-        raw = (research / "results.json").read_bytes()
-        if hashlib.sha256(raw).hexdigest() != manifest["inputs"]["results.json"]["sha256"]:
-            raise ValueError("Frozen research input changed: results.json")
-        published = json.loads(raw)["chinese_surface"]
-        dev = {r["feature_id"]: r for r in published["development_audit"]["features"]}
-        for row in published["model"]["features"]:
-            key = row["feature_id"]
-            if not row["train_inspection_eligible"] or not dev[key]["inspection_supported"]:
-                continue
-            m = measured["features"][key]
-            low, high = row["train_domains"][reference_source]["human_q10_q90"]
-            result["comparisons"].append({"feature_id": key, "value": m["value"], "q10": low, "q90": high,
-                "eligible": m["eligible_for_comparison"], "source": reference_source,
-                "outside_descriptive_band": (not low <= m["value"] <= high) if m["eligible_for_comparison"] else None,
-                "requires": "Read the located sentences in context; a mismatch is not a defect or an instruction to edit"})
-        result["reference_status"] = "explicit_source_descriptive_only"
-        result["reference_sha256"] = hashlib.sha256(raw).hexdigest()
-    return result
+from style_compiler.contracts import text_hash
+from style_compiler.editorial import DISPLAY_MATH_LIMIT, lint, statistical_feedback
 
 
 def audit_exposition(document, annotations, baseline, candidate, language="zh", genre="math_exposition",
                      reader="unspecified", research=None, reference_source=None, review=None):
     graph = reconstruct(document, annotations)
+    return _audit_reconstruction(graph, document, annotations, baseline, candidate, language, genre,
+                                reader, research, reference_source, review)
+
+
+def _audit_reconstruction(graph, document, annotations, baseline, candidate, language, genre,
+                         reader, research, reference_source, review):
+    """Audit a graph reconstructed inside this call, never a caller-supplied receipt."""
     protected = lint(baseline.encode("utf-8"), candidate.encode("utf-8"))
     # Review receipts bind each assessment to an exact draft and unchanged source.
     accepted = False
@@ -103,9 +55,15 @@ def audit_exposition(document, annotations, baseline, candidate, language="zh", 
 def prepare_stage(stage, document, annotations=None, reader="unspecified", known_nodes=None,
                   baseline=None, candidate=None, audit=None, research=None):
     from .prompts import PROMPTS, CONTROLLER, PROMPT_VERSION
-    validate_document(document)
+    needs_graph = stage in {"motivation", "exposition", "mathematical_audit", "editorial"} or (stage == "literature" and annotations is not None)
+    if not needs_graph or annotations is None:
+        validate_document(document)
     if stage not in PROMPTS:
         raise ValueError("Unknown prompt stage: " + stage)
+    if needs_graph:
+        if annotations is None:
+            raise ValueError("This stage requires evidence-bound proof annotations")
+        graph = reconstruct(document, annotations)
     result = {"schema": "mathematical-task/1", "prompt_version": PROMPT_VERSION,
               "stage": stage, "controller": CONTROLLER, "instruction": PROMPTS[stage],
               "document_id": document["document_id"], "reader": reader,
@@ -122,10 +80,7 @@ def prepare_stage(stage, document, annotations=None, reader="unspecified", known
             raise ValueError("Starting annotations belong to another document")
         result["starting_annotations"] = annotations
     # Initial literature work precedes the proof graph; later visits can inspect its gaps.
-    if stage in {"motivation", "exposition", "mathematical_audit", "editorial"} or (stage == "literature" and annotations is not None):
-        if annotations is None:
-            raise ValueError("This stage requires evidence-bound proof annotations")
-        graph = reconstruct(document, annotations)
+    if needs_graph:
         known = set(known_nodes or [])
         if known - {n["id"] for n in graph["nodes"]}:
             raise ValueError("Reader knowledge refers to unknown nodes")
@@ -147,9 +102,9 @@ def prepare_stage(stage, document, annotations=None, reader="unspecified", known
         feedback_reader, refsource = supplied.get("reader", reader), supplied.get("reference_source")
         if refsource is not None and research is None:
             raise ValueError("Rechecking a selected reference requires the frozen research directory")
-        checked = audit_exposition(document, annotations, baseline, candidate, language, genre,
-                                   feedback_reader, research, refsource,
-                                   review=audit.get("mathematics", {}).get("review"))
+        checked = _audit_reconstruction(graph, document, annotations, baseline, candidate, language, genre,
+                                       feedback_reader, research, refsource,
+                                       review=audit.get("mathematics", {}).get("review"))
         if not checked["editorial_revision_allowed"]:
             raise ValueError("Mathematical audit has not cleared editorial revision")
         measured = checked["statistics"]

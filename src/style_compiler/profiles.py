@@ -5,6 +5,20 @@ import math
 from pathlib import Path
 
 
+def verified_research_input(name, raw, manifest):
+    """Decode frozen evidence only after verifying the caller-supplied bytes."""
+    if hashlib.sha256(raw).hexdigest() != manifest["inputs"][name]["sha256"]:
+        raise ValueError("Frozen research input changed: " + name)
+    return json.loads(raw)
+
+
+def supported_surface_features(published):
+    """Select observations supported by both the frozen TRAIN and DEV checks."""
+    dev = {row["feature_id"]: row for row in published["development_audit"]["features"]}
+    return [row for row in published["model"]["features"]
+            if row["train_inspection_eligible"] is True and dev[row["feature_id"]]["inspection_supported"] is True]
+
+
 def _number(value):
     if type(value) not in (int, float) or not math.isfinite(value):
         raise ValueError("Style card requires a finite measured value")
@@ -34,17 +48,17 @@ def general_card(paired, joint):
         "|---|---:|---:|---:|---|",
     ]
     supported = []
-    for feature in sorted(train):
-        first, second = train[feature], dev[feature]
-        if first["train_inspection_eligible"] is True and second["inspection_supported"] is True:
-            if feature not in actions:
-                raise ValueError("No reviewed editorial interpretation for supported feature " + feature)
-            delta, later = first["train"]["human_minus_ai"], second["dev"]["human_minus_ai"]
-            if delta * later <= 0 or second["dev_direction_reproduced"] is not True:
-                raise ValueError("Supported feature has inconsistent TRAIN/DEV direction")
-            name, action = actions[feature]
-            lines.append(f"| {feature} {name} | {_number(delta)} | {_number(later)} | {first['train']['components']}/{second['dev']['components']} | {action} |")
-            supported.append(feature)
+    for first in sorted(supported_surface_features(paired), key=lambda row: row["feature_id"]):
+        feature = first["feature_id"]
+        second = dev[feature]
+        if feature not in actions:
+            raise ValueError("No reviewed editorial interpretation for supported feature " + feature)
+        delta, later = first["train"]["human_minus_ai"], second["dev"]["human_minus_ai"]
+        if delta * later <= 0 or second["dev_direction_reproduced"] is not True:
+            raise ValueError("Supported feature has inconsistent TRAIN/DEV direction")
+        name, action = actions[feature]
+        lines.append(f"| {feature} {name} | {_number(delta)} | {_number(later)} | {first['train']['components']}/{second['dev']['components']} | {action} |")
+        supported.append(feature)
     lines += ["", "这些编辑问题是解释性建议，没有接受过干预效果验证。统计支持的是观察差异，不能据此要求所有稿件变长、变乱或接近某个数值。", "",
               "## 按来源保留差异", "",
               "| 来源 | TRAIN段落密度差值 F002 | DEV差值 |",
@@ -125,11 +139,7 @@ def compile_profiles(research: Path, skill: Path):
     names = ("results.json", "chinese-parser.json", "english-contract.json")
     inputs = {}
     for name in names:
-        raw = (research / name).read_bytes()
-        digest = hashlib.sha256(raw).hexdigest()
-        if digest != manifest["inputs"][name]["sha256"]:
-            raise ValueError("Frozen research input changed: " + name)
-        inputs[name] = json.loads(raw)
+        inputs[name] = verified_research_input(name, (research / name).read_bytes(), manifest)
     results = inputs["results.json"]
     if results["schema"] != "style-study-results/1":
         raise ValueError("Unsupported published research result schema")
