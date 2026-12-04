@@ -3,8 +3,13 @@
 from collections import Counter
 import hashlib
 import json
+from pathlib import Path
 import re
 import unicodedata
+
+from .contracts import Context, Document, Leakage, Provenance, text_hash
+from .features import extract
+from .profiles import supported_surface_features, verified_research_input
 
 # Conservative protection. Explicit literals cover semantic/format boundaries regex cannot infer.
 PROTECTED = re.compile(r'(?ms)^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?^ {0,3}(?P=fence)[^\n]*(?:\n|$)|(?P<ticks>`+)(?!`)(?:(?!(?P=ticks))[^\n])+?(?P=ticks)(?!`)|\$\$.*?\$\$|(?<!\$)\$[^$\n]+\$|\\\[.*?\\\]|\\\(.*?\\\)|^>[^\n]*(?:\n|$)|https?://[^\s<>\]\)]+')
@@ -25,6 +30,52 @@ PRESENTATION_PATTERNS = {
  'staged_why_question': r'(?:为什么|为何)[^。！？?\n]{0,100}[？?]|(?<![A-Za-z])why(?![A-Za-z])[^.!?\n]{0,100}\?',
  'forced_reframing': r'不是[^。！？?\n]{0,100}而是|并非[^。！？?\n]{0,100}而是|(?<![A-Za-z])not(?![A-Za-z])[^.!?\n]{0,100}(?<![A-Za-z])but(?![A-Za-z])',
 }
+
+
+def statistical_feedback(text, language="zh", genre="math_exposition", reader="unspecified",
+                         research=None, reference_source=None):
+    """Measure the current draft and optionally compare verified descriptive references."""
+    if language not in {"zh", "en"}:
+        raise ValueError("Language must be zh or en")
+    if reference_source not in {None, "baike", "web"}:
+        raise ValueError("Chinese reference source must be explicitly baike or web")
+    identity = text_hash(text)
+    result = {"schema": "editorial-feedback/1", "text_sha256": identity,
+              "language": language, "genre": genre, "reader": reader, "comparisons": [],
+              "reference_source": reference_source,
+              "presentation": presentation(text),
+              "quality_score": None,
+              "limits": "Operational measurements locate review candidates; do not infer semantic paragraphs, missing conditions or prose quality"}
+    if language == "en":
+        result.update(status="unavailable", reason="Use style-compiler-english with pinned local models and its English contract; Chinese bands are not applicable")
+        return result
+    document = Document(identity, text, Context(language, genre, "unknown", "editorial_feedback"),
+                        Provenance("unknown", identity, "caller-supplied draft", False, False),
+                        Leakage(identity, identity, identity, identity))
+    measured = extract(document)
+    result.update(status="measured", measurement=measured)
+    # Preserve exact locations for local review rather than inventing semantic diagnoses.
+    lengths = [s["content_chars"] for s in measured["sentences"]]
+    extremes = {min(lengths), max(lengths)} if lengths else set()
+    result["review_locations"] = [s for s in measured["sentences"]
+                                  if s["content_chars"] in extremes]
+    result["reference_status"] = "not_selected"
+    if research is not None and reference_source is not None:
+        research = Path(research)
+        manifest = json.loads((research / "manifest.json").read_text(encoding="utf-8"))
+        raw = (research / "results.json").read_bytes()
+        published = verified_research_input("results.json", raw, manifest)["chinese_surface"]
+        for row in supported_surface_features(published):
+            key = row["feature_id"]
+            m = measured["features"][key]
+            low, high = row["train_domains"][reference_source]["human_q10_q90"]
+            result["comparisons"].append({"feature_id": key, "value": m["value"], "q10": low, "q90": high,
+                "eligible": m["eligible_for_comparison"], "source": reference_source,
+                "outside_descriptive_band": (not low <= m["value"] <= high) if m["eligible_for_comparison"] else None,
+                "requires": "Read the located sentences in context; a mismatch is not a defect or an instruction to edit"})
+        result["reference_status"] = "explicit_source_descriptive_only"
+        result["reference_sha256"] = manifest["inputs"]["results.json"]["sha256"]
+    return result
 
 
 def presentation(text):
@@ -71,7 +122,6 @@ def summary(text):
             'note': 'Surface counts mix Han characters and word tokens; NOT the fixed Chinese parser, no reference threshold or pass band.'}
 
 def lint(original, candidate, locks=()):
-    original.decode('utf-8'); candidate.decode('utf-8')
     a, b = original.decode('utf-8'), candidate.decode('utf-8')
     blockers, warnings = [], []
     if protected(a) != protected(b): blockers.append({'id':'protected_content_changed', 'reason':'Code, math, block quote or URL changed; inspect exact diff. Intentional edits require task-specific authorization and a fresh baseline.'})

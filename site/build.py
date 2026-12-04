@@ -10,12 +10,12 @@ import unicodedata
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from math_reader.document import parse_document
-from math_reader.graph import reconstruct
+from math_reader.document import ALIASES, KINDS, parse_document
+from math_reader.graph import CLAIM_KINDS, RELATIONS, reconstruct
 from math_exposition.prompts import CONTROLLER, PROMPTS, PROMPT_VERSION
-from math_exposition.workflow import statistical_feedback
 from style_compiler import __version__
-from style_compiler.editorial import DISPLAY_ENV, DISPLAY_MATH_LIMIT, PRESENTATION_PATTERNS, PROTECTED
+from style_compiler.editorial import DISPLAY_ENV, DISPLAY_MATH_LIMIT, PRESENTATION_PATTERNS, PROTECTED, statistical_feedback
+from style_compiler.profiles import supported_surface_features, verified_research_input
 
 
 def committed_bytes(commit, path):
@@ -51,15 +51,14 @@ def main():
     hashes = {path: hashlib.sha256(raw).hexdigest() for path, raw in pinned.items()}
     manifest = json.loads(committed_bytes(commit, "research/manifest.json"))
     raw = committed_bytes(commit, "research/results.json")
-    if hashlib.sha256(raw).hexdigest() != manifest["inputs"]["results.json"]["sha256"]:
-        raise ValueError("Frozen research identity changed")
-    research = json.loads(raw)["chinese_surface"]
-    supported = {r["feature_id"] for r in research["development_audit"]["features"] if r["inspection_supported"]}
+    research = verified_research_input("results.json", raw, manifest)["chinese_surface"]
     references = {r["feature_id"]: {s: r["train_domains"][s]["human_q10_q90"] for s in ("baike", "web")}
-                  for r in research["model"]["features"] if r["train_inspection_eligible"] and r["feature_id"] in supported}
+                  for r in supported_surface_features(research)}
     data = {"version": __version__, "commit": commit, "repository": "https://github.com/proffitteoy/Mathematician-Humanizer",
             "paths": paths, "documents": documents, "hashes": hashes, "controller": CONTROLLER,
             "prompts": PROMPTS, "prompt_version": PROMPT_VERSION, "references": references,
+            "node_kinds": sorted(KINDS), "node_aliases": ALIASES,
+            "relations": sorted(RELATIONS), "claim_kinds": sorted(CLAIM_KINDS),
             "reference_sha256": hashlib.sha256(raw).hexdigest(),
             "instrument": statistical_feedback("")["measurement"],
             "ln_ranges": ranges(lambda c: unicodedata.category(c)[0] in "LN"),
@@ -97,7 +96,8 @@ def main():
         "```tex\n$$code$$\n你可能会问，为什么？\n```\n> 这不是判断，而是引文。\n若 $x>0$，有 $x^2>0$。"]]
     goldens = {"statistics": fixtures, "example": {"paper": paper, "document": doc, "annotations": annotations, "graph": reconstruct(doc, annotations)},
                "parsing": [{"paper": {"text": text, "format": fmt, "source": "fixture"}, "expected": parse_document(text, fmt, "fixture")}
-                           for text, fmt in [("\ufeff😀\r\n"+paper["text"], "latex"), ("# Results\n```tex\nTheorem fake\n```\n**Theorem 1.** X.\nProof. Y.\n# Next\nZ.", "markdown"), ("定理1：结论。\n证明：理由。", "text")]]}
+                           for text, fmt in [("\ufeff😀\r\n"+paper["text"], "latex"), ("# Results\n```tex\nTheorem fake\n```\n**Theorem 1.** X.\nProof. Y.\n# Next\nZ.", "markdown"), ("定理1：结论。\n证明：理由。", "text"),
+                                             (r"\begin{thm*}\label{t}X.\end{thm*}\begin{证明}Y.\end{证明}", "latex")]]}
     (output / "goldens.json").write_text(json.dumps(goldens, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     if output != ROOT / "site":
         (output / "data.json").write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8", newline="\n")

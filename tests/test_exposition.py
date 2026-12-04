@@ -6,8 +6,9 @@ import unittest
 from math_reader.document import parse_document
 from math_reader.graph import reconstruct
 from math_exposition.prompts import PROMPTS
-from math_exposition.workflow import audit_exposition, prepare_stage, statistical_feedback
+from math_exposition.workflow import audit_exposition, prepare_stage
 from style_compiler.contracts import text_hash
+from style_compiler.editorial import statistical_feedback
 from test_math_reader import PAPER, anchor, annotations
 
 
@@ -119,6 +120,19 @@ class ExpositionTests(unittest.TestCase):
         self.data["edges"][0]["role"] = "A different interpretation of this dependency"
         with self.assertRaisesRegex(ValueError, "stale"):
             audit_exposition(self.doc, self.data, DRAFT, DRAFT, review=assessment)
+
+    def test_editorial_rechecks_source_and_dependencies_after_a_successful_audit(self):
+        receipt = audit_exposition(self.doc, self.data, DRAFT, DRAFT, review=review(self.doc))
+        for change in ("source", "evidence", "role"):
+            document, data = copy.deepcopy(self.doc), copy.deepcopy(self.data)
+            if change == "source":
+                document["nodes"][0]["end"] -= 1
+            elif change == "evidence":
+                data["edges"][0]["evidence"][0]["quote"] = "fabricated"
+            else:
+                data["edges"][0]["role"] = "A different interpretation"
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                prepare_stage("editorial", document, data, baseline=DRAFT, candidate=DRAFT, audit=receipt)
 
     def test_failed_check_and_changed_formula_stop_polishing(self):
         assessment = review(self.doc)

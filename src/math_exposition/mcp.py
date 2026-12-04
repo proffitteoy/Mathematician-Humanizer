@@ -5,8 +5,9 @@ import uuid
 
 from math_reader.document import parse_document
 from math_reader.graph import reconstruct
+from style_compiler.editorial import statistical_feedback
 from .prompts import CONTROLLER, PROMPT_VERSION
-from .workflow import audit_exposition, prepare_stage, statistical_feedback
+from .workflow import audit_exposition, prepare_stage
 
 
 def build_server(resources):

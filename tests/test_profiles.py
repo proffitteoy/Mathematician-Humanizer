@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from style_compiler.profiles import compile_profiles, general_card
+from style_compiler.editorial import statistical_feedback
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,6 +33,8 @@ class ProfileTests(unittest.TestCase):
             path.write_bytes(path.read_bytes() + b" ")
             with self.assertRaisesRegex(ValueError, "changed"):
                 compile_profiles(folder / "research", folder / "skills")
+            with self.assertRaisesRegex(ValueError, "changed"):
+                statistical_feedback("甲。", research=folder / "research", reference_source="web")
             self.assertFalse((folder / "skills").exists())
 
     def test_development_failure_is_not_compiled_as_supported(self):

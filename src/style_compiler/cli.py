@@ -83,7 +83,8 @@ def main(argv=None):
     command.add_argument("--target", action="append", help="Result node id; repeat for multiple targets")
     command.add_argument("-o", "--output", type=Path)
     command = commands.add_parser("prepare-explanation", help="Prepare a versioned mathematical understanding stage")
-    command.add_argument("stage", choices=("structure", "proof", "motivation", "literature", "exposition", "mathematical_audit", "editorial"))
+    from math_exposition.prompts import PROMPTS
+    command.add_argument("stage", choices=tuple(PROMPTS))
     command.add_argument("document", type=Path)
     command.add_argument("--annotations", type=Path)
     command.add_argument("--reader", default="unspecified")

@@ -113,6 +113,23 @@ test('formula, code and URL drift block editorial revision even with no review',
   }
 });
 
+test('editorial rechecks source, evidence, dependencies and measured feedback after a successful audit', async () => {
+  const args = { paper: example.paper, annotations: example.annotations, baseline: draft, candidate: draft };
+  const unreviewed = await call('audit_mathematical_exposition', args), r = review();
+  r.candidate_sha256 = unreviewed.candidate_sha256;
+  const passed = await call('audit_mathematical_exposition', { ...args, review: r });
+  for (const change of [
+    a => { a.paper.text += '\n'; },
+    a => { a.annotations.edges[0].evidence[0].quote = 'fabricated'; },
+    a => { a.annotations.edges[0].role = 'A different interpretation'; },
+    a => { a.audit.statistics.measurement.features.F013.value = 999; },
+  ]) {
+    const changed = structuredClone({ ...args, stage: 'editorial', audit: passed }); change(changed);
+    const { body } = await rpc('tools/call', { name: 'prepare_explanation_task', arguments: changed });
+    assert.equal(body.result.isError, true);
+  }
+});
+
 test('English stays unavailable rather than borrowing Chinese reference bands', async () => {
   const result = await call('measure_exposition', { text: 'An English explanation.', language: 'en' }); assert.equal(result.status, 'unavailable'); assert.deepEqual(result.comparisons, []);
   const resultZh = await call('measure_exposition', { text: draft, reference_source: 'web' }); assert.equal(resultZh.comparisons.length, 5); assert.ok(resultZh.comparisons.every(c => c.outside_descriptive_band === null));
