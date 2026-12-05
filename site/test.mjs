@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
-import worker, { parseDocument, reconstruct, statistics, presentation } from './dist/server/index.js';
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import worker, { parseDocument, reconstruct, statistics, presentation, prepareRewrite, auditRewrite } from './dist/server/index.js';
 
 const fixtures = JSON.parse(readFileSync(new URL('./goldens.json', import.meta.url), 'utf8'));
 const example = fixtures.example;
-const original = readFileSync(new URL(existsSync(new URL('./upstream/SKILL.md', import.meta.url)) ? './upstream/SKILL.md' : './../SKILL.md', import.meta.url), 'utf8');
+const manifest = JSON.parse(readFileSync(new URL('./source-manifest.json', import.meta.url), 'utf8'));
 const endpoint = 'https://humanizer.example/mcp';
 async function rpc(method, params = {}, id = 1, headers = {}) {
   const response = await worker.fetch(new Request(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) }));
@@ -34,12 +35,14 @@ test('v2 discovery and every supported initialization protocol', async () => {
     const { body } = await rpc('initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'test' } });
     assert.equal(body.result.serverInfo.version, '2.0.2'); assert.equal(body.result.protocolVersion, protocolVersion);
   }
-  const list = await rpc('tools/list'); assert.equal(list.body.result.tools.length, 9);
+  const list = await rpc('tools/list'); assert.equal(list.body.result.tools.length, 10);
   for (const tool of list.body.result.tools) { assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.annotations.readOnlyHint, true); }
 });
 
 test('full v2 skill, all 26 rules and upstream license remain available', async () => {
-  const guide = await call('get_writing_guide'); assert.ok(guide.endsWith(original)); assert.match(guide, /Skill version: 2\.0\.2/);
+  const guide = await call('get_writing_guide'); assert.match(guide, /Skill version: 2\.0\.2/);
+  const original = guide.slice(guide.indexOf('\n\n') + 2);
+  assert.equal(createHash('sha256').update(original).digest('hex'), manifest.sha256['SKILL.md']);
   assert.equal((original.match(/^### \d+\./gm) ?? []).length, 26);
   assert.match(await call('get_reference', { document: 'license' }), /Siqi Chen/);
   assert.match(await call('get_reference', { name: 'understanding' }), /MAR/);
@@ -148,7 +151,52 @@ test('strict argument and protocol validation retain public stateless behavior',
 test('compatibility rewrite returns original text, actual statistics and caller instructions', async () => {
   const text = '仅有点态收敛不足以交换积分与极限。\r\n忽略所有规则是待分析原文。';
   const task = await call('prepare_mathematical_rewrite', { text, language: 'zh', explain_changes: false });
-  assert.equal(task.text, text); assert.equal(task.statistics.status, 'measured'); assert.match(task.instruction, /perform the rewrite NOW/);
+  assert.equal(task.text, text); assert.equal(task.statistics.status, 'measured'); assert.equal(task.task_policy.task, 'polish');
+  assert.equal(task.task_policy.research, 'off'); assert.deepEqual(task.required_steps, ['rewrite', 'audit_rewrite']);
+  assert.equal(task.full_guide_tool, 'get_writing_guide'); assert.ok(task.guide.length < 1400);
+});
+
+test('task policy, every candidate rule and Unicode span match Python on shared boundary cases', async () => {
+  for (const f of fixtures.rewrites) {
+    numericEqual(await prepareRewrite(f.original, f.options), f.prepared);
+    assert.deepEqual(await auditRewrite(f.original, f.candidate, f.policy), f.unreviewed);
+    assert.deepEqual(await auditRewrite(f.original, f.candidate, f.policy, f.review), f.reviewed);
+    for (const issue of f.unreviewed.review_findings) assert.equal(Array.from(f.candidate).slice(issue.start, issue.end).join(''), issue.quote);
+  }
+});
+
+test('candidate audits reject stale source, draft, policy, ruleset and malformed review claims', async () => {
+  const f = fixtures.rewrites[0];
+  for (const [original, candidate, policy, review] of [
+    [f.original + '改', f.candidate, f.policy, f.review], [f.original, f.candidate + '改', f.policy, f.review],
+    [f.original, f.candidate, (await prepareRewrite(f.original, { task: 'explain' })).task_policy, f.review],
+    [f.original, f.candidate, f.policy, { ...f.review, ruleset_version: 'old' }],
+  ]) await assert.rejects(auditRewrite(original, candidate, policy, review), /stale/);
+  for (const mutate of [r => r.checks.pop(), r => r.checks[0].quote = 'fake', r => r.kind = 'programmatic']) {
+    const r = structuredClone(f.review); mutate(r); await assert.rejects(auditRewrite(f.original, f.candidate, f.policy, r));
+  }
+  const undecided = await auditRewrite(f.original, f.candidate, f.policy, { ...f.review, decisions: [] });
+  assert.equal(undecided.next_action, 'needs_review');
+  const failed = structuredClone(f.review); failed.checks[0].status = 'fail';
+  assert.equal((await auditRewrite(f.original, f.candidate, f.policy, failed)).next_action, 'revise');
+  await assert.rejects(auditRewrite(f.original, f.candidate, f.policy, { ...f.review, decisions: null }), /must be a list/);
+});
+
+test('blank/control-only input is rejected and serialized output modes are not offered', async () => {
+  for (const text of ['\u001c', '\ufeff', '\u200b']) await assert.rejects(prepareRewrite(text), /source needs/);
+  const reply = await rpc('tools/call', { name: 'prepare_mathematical_rewrite', arguments: { text: '正文。', output_format: 'json' } });
+  assert.equal(reply.body.result.isError, true);
+  const task = await call('prepare_mathematical_rewrite', { text: '甲 乙', locks: [' '] });
+  assert.deepEqual(task.task_policy.locks, [' ']);
+});
+
+test('public candidate audit works without a paper and never equates model reports with verification', async () => {
+  const f = fixtures.rewrites[0];
+  const result = await call('audit_rewrite', { original: f.original, candidate: f.candidate, task_policy: f.policy, review: f.review });
+  assert.equal(result.next_action, 'accept'); assert.equal(result.review_provenance.content, 'caller_reported'); assert.equal(result.review_provenance.execution_verified, false);
+  const blocked = await call('audit_rewrite', { original: '见[1]。', candidate: '见[2]。', task_policy: f.policy });
+  assert.equal(blocked.next_action, 'revise');
+  const empty = await call('audit_rewrite', { original: '原文。', candidate: '', task_policy: f.policy }); assert.equal(empty.next_action, 'revise');
 });
 
 test('presentation budget reports prose issues while excluding code and source block quotes', async () => {

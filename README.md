@@ -23,6 +23,8 @@ Keep short equations inline and display only the main results and essential deri
 
 If the plugin is already connected, keep using that connection. New connections authenticate through Sites OAuth. Use `get_writing_guide` for the full guide. If your chat still lists only the three legacy tools, reopen it or rescan the tools. The [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) shows the deployed version and source commit.
 
+For a sentence or paragraph, ask to polish it while preserving meaning, formulas, and citations. In the current source, `prepare_mathematical_rewrite` defaults to `polish`, with no search or proof graph; `audit_rewrite` checks the actual candidate. Research and added citations are separate choices. These new interfaces have not been deployed as part of this change; check the service status for available tools.
+
 For an assistant that supports local skills, install [SKILL.md](SKILL.md) and invoke `$mathematician-humanizer`. See the [local installation instructions](docs/architecture.md#本地-skill-安装).
 
 ## Examples
@@ -74,7 +76,7 @@ https://mathematician-humanizer.proffitteoy.chatgpt.site/mcp
 
 The service uses Streamable HTTP. Sites handles OAuth, so you do not need a separate model API key. The website is public, but MCP connections require authentication. Unauthenticated MCP requests receive OAuth discovery information.
 
-The nine tools cover source parsing and rereading, proof-dependency checks, seven-stage tasks, mathematical review receipts, writing measurements, and backwards-compatible rewrite entry points. See the [runtime guide](docs/architecture.md#工具与输入) for exact parameters and local interfaces.
+The current source offers ten tools covering source parsing and rereading, proof-dependency checks, seven-stage tasks, mathematical review receipts, writing measurements, scoped rewrite preparation, and candidate audits without a proof graph. See the [runtime guide](docs/architecture.md#工具与输入) for exact parameters and local interfaces.
 
 Send a paper as `paper={"text":"Source text","format":"latex","source":"Source identifier"}` or supply an ordered `chunks` array. A paper can contain up to 2,000,000 Unicode code points, and the request has a separate 8 MiB limit. Extract PDFs locally and verify the equations before submitting text. The client and hosting platform handle requests under their respective policies.
 

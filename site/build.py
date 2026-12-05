@@ -12,9 +12,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from math_reader.document import ALIASES, KINDS, parse_document
 from math_reader.graph import CLAIM_KINDS, RELATIONS, reconstruct
-from math_exposition.prompts import CONTROLLER, PROMPTS, PROMPT_VERSION
+from math_exposition.prompts import (CONTROLLER, PROMPTS, PROMPT_VERSION, TASK_DEFAULTS,
+                                     REWRITE_COMMON, REWRITE_INSTRUCTIONS, REWRITE_REVIEW, REWRITE_RESEARCH, REWRITE_CITATIONS)
+from math_exposition.workflow import audit_rewrite, prepare_rewrite
 from style_compiler import __version__
-from style_compiler.editorial import DISPLAY_ENV, DISPLAY_MATH_LIMIT, PRESENTATION_PATTERNS, PROTECTED, statistical_feedback
+from style_compiler.editorial import (CITATION, DISPLAY_ENV, DISPLAY_MATH_LIMIT, HEADING, REFERENCE, PRESENTATION_PATTERNS,
+                                     PROTECTED, REWRITE_RULES, RULESET_VERSION, statistical_feedback)
 from style_compiler.profiles import supported_surface_features, verified_research_input
 
 
@@ -63,8 +66,15 @@ def main():
             "instrument": statistical_feedback("")["measurement"],
             "ln_ranges": ranges(lambda c: unicodedata.category(c)[0] in "LN"),
             "space_ranges": ranges(str.isspace), "digit_ranges": ranges(str.isdigit),
+            "decimal_ranges": ranges(lambda c: unicodedata.category(c) == "Nd"),
+            "empty_ranges": ranges(lambda c: c.isspace() or unicodedata.category(c) in {"Cc", "Cf", "Cs"}),
             "protected_pattern": PROTECTED.pattern, "display_math_limit": DISPLAY_MATH_LIMIT,
-            "display_env_pattern": DISPLAY_ENV.pattern, "presentation_patterns": PRESENTATION_PATTERNS}
+            "display_env_pattern": DISPLAY_ENV.pattern, "presentation_patterns": PRESENTATION_PATTERNS,
+            "citation_pattern": CITATION.pattern, "heading_pattern": HEADING.pattern, "reference_pattern": REFERENCE.pattern,
+            "rewrite_rules": REWRITE_RULES, "ruleset_version": RULESET_VERSION,
+            "task_defaults": TASK_DEFAULTS, "rewrite_instructions": REWRITE_INSTRUCTIONS,
+            "rewrite_common": REWRITE_COMMON, "rewrite_review": REWRITE_REVIEW,
+            "rewrite_research": REWRITE_RESEARCH, "rewrite_citations": REWRITE_CITATIONS}
     output.mkdir(parents=True, exist_ok=True)
     (output / "dist/server").mkdir(parents=True, exist_ok=True)
     (output / "dist/.openai").mkdir(parents=True, exist_ok=True)
@@ -98,6 +108,67 @@ def main():
                "parsing": [{"paper": {"text": text, "format": fmt, "source": "fixture"}, "expected": parse_document(text, fmt, "fixture")}
                            for text, fmt in [("\ufeff😀\r\n"+paper["text"], "latex"), ("# Results\n```tex\nTheorem fake\n```\n**Theorem 1.** X.\nProof. Y.\n# Next\nZ.", "markdown"), ("定理1：结论。\n证明：理由。", "text"),
                                              (r"\begin{thm*}\label{t}X.\end{thm*}\begin{证明}Y.\end{证明}", "latex")]]}
+    rewrite_cases = [
+        ("😀我们要证明的不是逐点收敛，而是一致收敛。", "😀我们要证明的不是逐点收敛，而是一致收敛。", {}),
+        ("为什么下面的证明需要紧性？", "为什么下面的证明需要紧性？", {}),
+        ("结论成立。", "首先，让我们深入探讨这一重要而复杂的问题。需要指出的是，这不仅仅是一个技术细节，而是一个至关重要的理论突破。接下来，我们将逐步揭示其深层本质。", {}),
+        ("若所有对象满足条件，则结论成立[1]。", "若部分对象满足条件，则结论成立[1]。", {"locks": ["所有"]}),
+        (r"若 $x>0$，结论成立\cite[p. 2]{a}。", r"若 $x\geq0$，结论成立\cite{b}。", {}),
+        (r"\begin{align}a&=b\end{align}", r"\begin{align}a&=c\end{align}", {}),
+        ("见[1]。", "见[1]及[2]。", {"research": "required", "citation_policy": "add_verified"}),
+        ("见[1]。", "见[1]及[2](https://example.org/source)。", {"research": "required", "citation_policy": "add_verified"}),
+        ("见[1]。", "见[2]。", {"citation_policy": "add_verified"}),
+        ("```tex\r\n为什么？\r\n```\r\n> 不是口号，而是引文。\r\n“你可能会问，为什么？”", "```tex\r\n为什么？\r\n```\r\n> 不是口号，而是引文。\r\n“你可能会问，为什么？”", {}),
+        ("# 为什么需要条件？\n给出条件。", "# 为什么需要条件？\n给出条件。", {}),
+        ("说明。", "😀不仅有条件\r而且有结论。", {}),
+        ("见[١]。", "见[٢]。", {}),
+        ("见 https://example.org/a\u0085说明。", "见 https://example.org/a\u0085解释。", {}),
+        ("不是" + "`😀`" * 30 + "而是具体对象。", "不是" + "`😀`" * 30 + "而是具体对象。", {}),
+        ("正文。", "正文。\n> 参见[2]。", {"task": "explain"}),
+        ("正文。", "正文。参见“其他结果[2]”。", {"task": "explain"}),
+        ("正文。", "正文。\n> 参见[2]。", {"task": "explain", "citation_policy": "add_verified"}),
+        ("正文。", "正文。\n> 新结论成立[2]。", {"citation_policy": "add_verified"}),
+        ("正文。", "正文。[2]", {"citation_policy": "add_verified"}),
+        ("正文。", "正文。\n> 见 https://example.org/source", {"task": "explain"}),
+        ("正文。", "正文。用 `a[2]` 表示。", {"task": "explain"}),
+        ("正文。", "正文。", {"research": "required", "citation_policy": "add_verified"}),
+        ("正文。", "正文。", {"task": "research", "research": "off"}),
+        ("正文。", "\ufeff", {}),
+        ("正文。", "\u001c", {}),
+        ("正文。", "\u200b", {}),
+        ("说明。", "İn conclusion, compactness matters.", {}),
+        ("Intro\r> Source", "Intro\r> Altered", {}),
+        ("Intro.\r> Why does it hold?\nProof.", "Intro.\r> Why does it hold?\nProof.", {}),
+        ("Intro.\u2028# Why does it hold?\nProof.", "Intro.\u2028# Why does it hold?\nProof.", {}),
+        ("> Source", "> Source\n\nText.", {"task": "explain"}),
+        ("> Source\n# Why compactness?\nText.", "> Source\n# Why compactness?\nText.", {}),
+        ("Before.\n\n    return 1\n\nAfter.", "Before.\n\n    return 2\n\nAfter.", {}),
+        ("Call `f(x,\n y)`.", "Call `f(x,\n z)`.", {}),
+        ("```py\nx=1", "```py\nx=2", {}),
+        ("[p](https://example.org/Series_(A)_proof)", "[p](https://example.org/Series_(A)_other)", {}),
+        ("[p](../proof_(A(B)).md)", "[p](../proof_(A(C)).md)", {}),
+        ("[p](<proof A.md>)", "[p](<proof B.md>)", {}),
+        ("见 https://example.org。随后取极限。", "见 https://example.org。最后取极限。", {}),
+        ("数学解释。", "条件说明了结论的范围。", {"task": "explain"}),
+        ("Texte grec αβ.", "Texte grec αβ.", {"language": "preserve", "reader": "specialist"}),
+        ("若 $x>0$。", "若 $x>0$，则 $x^2>0$。", {"task": "explain"}),
+        ("若 $x>0$。", "只有 $x^2>0$。", {"task": "explain"}),
+        ("检查证明。", "这一步缺少一致有界条件。", {"task": "proof_audit"}),
+        ("比较方法。", "已读来源的条件不同，比较时需要保留差异。", {"task": "research"}),
+    ]
+    goldens["rewrites"] = []
+    for original, candidate, options in rewrite_cases:
+        prepared = prepare_rewrite(original, **options)
+        policy = prepared["task_policy"]
+        unreviewed = audit_rewrite(original, candidate, policy)
+        review = {k: unreviewed[k] for k in ("original_sha256", "candidate_sha256", "policy_sha256", "ruleset_version")}
+        review.update(kind="model_self_review", checks=[{"id": key, "status": "pass", "start": 0, "end": len(candidate), "quote": candidate,
+            "reason": "Synthetic protocol fixture only; not a writing-quality or mathematical assessment",
+            **({"sources": [{"url": "https://example.org/source", "read_scope": "Synthetic fixture", "supports": "Protocol only"}]} if key == "source_review" else {})}
+            for key in policy["required_checks"] if key != "protected_content"],
+            decisions=[{"finding_id": f["id"], "status": "retain", "reason": "Synthetic contextual decision for parity testing only"} for f in unreviewed["review_findings"]])
+        goldens["rewrites"].append({"original": original, "candidate": candidate, "options": options, "prepared": prepared,
+            "policy": policy, "unreviewed": unreviewed, "review": review, "reviewed": audit_rewrite(original, candidate, policy, review)})
     (output / "goldens.json").write_text(json.dumps(goldens, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     if output != ROOT / "site":
         (output / "data.json").write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8", newline="\n")
@@ -108,7 +179,7 @@ def main():
             f"# Mathematician Humanizer v2\n\nStateless Site MCP Worker, version {__version__}.\n\n"
             f"Exported from {data['repository']}/tree/{commit}. The canonical source and Python/Worker parity tests live in site/ in that repository.\n\n"
             "Run `node build.mjs` then `node --test test.mjs`. The build verifies pinned upstream hashes and does not fetch source.\n\n"
-            "Nine tools cover source parsing, exact source windows, evidence-bound DAG/MAR, staged tasks, separate audits, actual surface measurement and the three compatibility entries. Paper calls must carry original text or ordered chunks; manuscripts are not stored.\n\n"
+            "Ten tools cover scoped rewrite preparation, candidate audits, source parsing, exact source windows, evidence-bound DAG/MAR, staged tasks, separate audits and actual surface measurement. Paper calls must carry original text or ordered chunks; manuscripts are not stored.\n\n"
             "Presentation feedback counts standalone math blocks (default limit: 3) and flags staged questions or habitual not-X-but-Y turns. Inline equations are preferred; real questions, substantive contrasts and protected mathematics require contextual review.\n\n"
             "Literature tasks can start before proof annotations and revisit evidence gaps. The calling assistant performs actual search and reading, deduplicates works, and compares mechanisms and limits; the Worker does not contain a search engine. Proof plans explain subgoals and interfaces, and prose paragraphs follow complete units of argument.\n\n"
             "No proof certification, background model calls or author/quality scores. PDF and fixed linguistic parsers remain local. Full upstream MIT notice is preserved under upstream/references/.\n", encoding="utf-8", newline="\n")

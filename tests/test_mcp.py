@@ -16,7 +16,7 @@ except ImportError:
 
 from math_reader.document import parse_document
 from test_math_reader import PAPER, annotations
-from test_exposition import DRAFT, review
+from test_exposition import DRAFT, review, rewrite_review
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +45,8 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                     self.assertFalse(result.isError)
                     data = json.loads(next(c.text for c in result.content if c.type == "text"))
                     self.assertEqual(data["statistics"]["status"], "measured")
+                    bad = await session.call_tool("prepare_mathematical_rewrite", {"text": "正文。", "output_format": "json"})
+                    self.assertTrue(bad.isError)
         finally:
             server.should_exit = True
             await serving
@@ -57,12 +59,26 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 listing = await session.list_tools()
-                self.assertEqual(len(listing.tools), 9)
+                self.assertEqual(len(listing.tools), 10)
+                rewrite_schema = next(t.inputSchema for t in listing.tools if t.name == "prepare_mathematical_rewrite")
+                self.assertEqual(rewrite_schema["properties"]["task"]["enum"], ["polish", "explain", "proof_audit", "research"])
+                self.assertFalse(rewrite_schema["additionalProperties"])
+                for mode in ("json", "text"):
+                    bad = await session.call_tool("prepare_mathematical_rewrite", {"text": "正文。", "output_format": mode})
+                    self.assertTrue(bad.isError)
 
                 async def call(name, **kwargs):
                     result = await session.call_tool(name, kwargs)
                     self.assertFalse(result.isError, result.content)
                     return json.loads(next(c.text for c in result.content if c.type == "text"))
+
+                rewrite = await call("prepare_mathematical_rewrite", text="条件不能删除[1]。")
+                self.assertEqual(rewrite["task_policy"]["research"], "off")
+                checked = await call("audit_rewrite", original=rewrite["text"], candidate=rewrite["text"], task_policy=rewrite["task_policy"])
+                self.assertEqual(checked["next_action"], "needs_review")
+                checked = await call("audit_rewrite", original=rewrite["text"], candidate=rewrite["text"], task_policy=rewrite["task_policy"],
+                                     review=rewrite_review(rewrite["text"], rewrite["text"], rewrite["task_policy"]))
+                self.assertEqual(checked["next_action"], "accept")
 
                 text = PAPER + "\n" + "😀 full context " * 2500
                 first = await call("upload_paper_chunk", text=text[:10000], index=0, total=3)
