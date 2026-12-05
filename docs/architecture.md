@@ -39,7 +39,8 @@ Python 工具安装使用 `python -m pip install -e .`；需要 PDF 与 MCP 时�
 |---|---|---|
 | `get_writing_guide` | 读取资源目录的完整 skill | 读取固定提交的完整 skill |
 | `get_reference` | `name` 选择 style/statistics/example/license/understanding | `document` 或 `name` 选择同组参考 |
-| `prepare_mathematical_rewrite` | `text`、`language`、`reader`，返回规则与真实反馈 | 另兼容 `audience`、`explain_changes`；短稿上限 30,000 码点 |
+| `prepare_mathematical_rewrite` | `text`、`language`、`reader` 及任务策略选项，返回本次精简规则与真实反馈 | 另兼容 `audience`；同样支持 `explain_changes`；短稿上限 30,000 码点 |
+| `audit_rewrite` | `original`、`candidate`、完整 `task_policy`、可选 `review`；不需要论文图 | 相同输入与规则，回执绑定当前原文、候选、策略与规则版本 |
 | `analyze_paper` | `text`、`format`、`source`，返回进程内文档 ID 与目录 | `paper` 内提供 text 或有序 chunks；默认返回目录，可用 include_text 返回完整结构 |
 | `upload_paper_chunk` | 分块索引、总数与 upload_id，精确拼接 | 使用 paper.chunks；公网不保留上传状态 |
 | `read_paper_source` | `document_id`、`start`、`max_chars` | 每次携带 paper，再指定窗口 |
@@ -48,13 +49,53 @@ Python 工具安装使用 `python -m pip install -e .`；需要 PDF 与 MCP 时�
 | `audit_mathematical_exposition` | 源文档、标注、baseline、candidate、可选 review | 同类材料；每次携带 paper |
 | `measure_exposition` | 由 analyze / audit 等接口返回测量 | 独立接收 text 与语言、体裁、读者、参考来源 |
 
-两种 MCP 各有九个工具：本地含上传接口，公网含独立测量接口。原文位置为 Unicode 码点半开区间；分块不能丢失、插入或归一化字符，不能将文档 ID 当作公网持久存储。
+当前源码的两种 MCP 各有十个工具：本地含上传接口，Worker 含独立测量接口。新增候选接口尚未在本次修改中部署；线上能力以 `/health` 为准。原文位置为 Unicode 码点半开区间；分块不能丢失、插入或归一化字符，不能将文档 ID 当作公网持久存储。
+
+### 短文任务与最终候选
+
+`prepare_mathematical_rewrite` 保留原有参数，另接收 `task=polish|explain|proof_audit|research`、`research=off|on_gap|required`、`citation_policy=preserve_existing|add_verified`、`locks` 字符串列表和 `explain_changes=false`。省略任务时选择 polish；explain/proof_audit 默认 on_gap，research 默认 required。返回的 `task_policy` 包含来源、新主张、交付与必需审核要求；`guide` 现在是本次精简说明，完整 skill 通过 `get_writing_guide` 获取。公式与引用编号不会触发任务升级。本地和 Worker 的改写准备/审核入口拒绝未声明参数，避免静默忽略调用方要求。
+
+检索、增加引用与保留已有引用分别处理。例如：
+
+```json
+{"text":"结论成立[1]。","task":"polish","research":"required","citation_policy":"add_verified"}
+```
+
+这会要求实际资料读取与来源复核，允许补引文，但仍禁止增加事实或数学主张。`research=required` 单独使用时仍保留原有引用策略；给定资料足够时也可 off + add_verified。模型使用外部检索工具，准备接口不执行搜索。
+
+将准备结果的完整 `task_policy` 原样传给 `audit_rewrite`。original 和 candidate 均为正文字符串，各最多 30,000 Unicode 码点；结构化调用方先从 JSON 等外壳提取正文，本接口不提供 JSON 输出转换或容器校验。程序保留公式（含 LaTeX equation/align 等环境）、Markdown 围栏/缩进/跨行代码、块引文、中文逐字引文、完整链接目标、数字引用、LaTeX 引用命令的原有序列及锁定字符串。纯润色不增加公式或新的引文内容；解释/证明核查/研究可增加有依据的推导与引文片段，仍不能删除或改写原有受保护内容。新增引用和链接需要 add_verified 并完成 source_review，引文内的引用同样受此限制；补引权限不能单独授权新增整段引文。代码和公式里的示例字面量不直接升级为文献引用。空白或只有控制/格式字符的稿件不能验收，哈希和位置仍保留原始字符。保护规则是保守的词面边界，复杂宏、非标准引用或其他字面要求应通过 locks 补充。
+
+审核返回 `original_sha256`、`candidate_sha256`、规范 JSON 策略的 `policy_sha256` 与 `ruleset_version`。策略同时绑定输出语言与读者；preserve 保持原语言的指令不因测量语言推断而改成翻译要求。规则或保护权限变更时须更新 RULESET_VERSION 并重新导出 Worker。`blockers` 是确定违规，`review_findings` 提供规则 ID、严重性、范围、码点位置、原样片段及原因；它们需要上下文判断，不能凭词形自动删除。代码、公式、引文与 Markdown 标题中的措辞不按普通正文检查。真实问题和实质数学对比可用 retain 加具体理由保留。
+
+`review` 绑定上述四项身份。`checks` 覆盖 `required_checks` 除 protected_content 外的每项，包含 id、pass/fail/unresolved、start/end、quote 和 reason；source_review 的 pass 另需 `sources=[{url,read_scope,supports}]` 记录实际读取与断言支撑。`decisions` 对每个当前 finding_id 给出 retain/revise/unresolved 和理由。缺审查或未决项返回 needs_review，确定阻塞或失败返回 revise，全部检查与决定完成后返回 accept。无模式命中也必须完成含义与表达复核。
+
+`kind=model_self_review|independent_reviewer|human` 是调用方声明；`review_provenance` 明确标记内容判断为 caller_reported、execution_verified=false。程序仅核对绑定、位置和结构，不证明模型真正检索、语义保留或审查独立性。`measure_exposition`、旧 `check` 和 `editorial_revision_allowed` 不能替代最终候选审核。
+
+### 可控宿主交付
+
+宿主可直接调用已有 workflow 模块中的循环：
+
+```python
+from math_exposition.workflow import prepare_rewrite, run_rewrite
+
+task = prepare_rewrite(original)
+result = run_rewrite(original, task["task_policy"], generate_candidate, review_candidate,
+                     max_revisions=2)
+if result["status"] == "accepted":
+    display(result["text"])
+else:
+    report_pending_review(result)
+```
+
+宿主提供两个实际模型适配函数：generate_candidate 接收任务（含固定 text、task_policy、previous_candidate、feedback、attempt），返回正文字符串；review_candidate 接收 original、candidate、task_policy、audit 与 instruction，返回上述 review 字典。每次调用传入副本，模型不能通过改参数替换原始基线。宿主可将实际发出的这次 reviewer 请求绑定到当前哈希，并按逐字 quote 计算唯一的区间，无需让模型计算哈希或数 Unicode 字符；不得将旧调用回执重新绑定。audit 同时给出 candidate_characters，供整篇检查使用。初稿加最多两次定向修订；每次重算当前检查，异常或预算耗尽只返回待核结果，不含可交付 text。通过后 text 与被验收候选逐字相同。
+
+该保证限于宿主通过此循环并只显示 accepted.text 的路径；适配函数也应避免向用户流式展示未审核稿。普通 MCP 不能强制客户端调用审核、隐藏中间文字或阻止模型自行结束。循环不自动连接任何模型、检索服务或付费 API。
 
 ### 托管 MCP
 
 [README 的 MCP 连接入口](../README.md#公网-mcp)提供显式选择的远程用法。Sites 站点分发 v2（2.0.2）Worker；实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
 
-托管服务保留固定 Git 来源和全部许可，提供九个工具。当前 source_commit 由 `/health` 实际返回，仓库变更不会自动部署。Sites 为 `/mcp` 做 OAuth 身份验证，现有个人插件复用原连接；匿名直连返回带资源发现地址的 401。早期 0.2.1 的 No Auth 说明已由实际连接结果取代，不改变站点公开访问范围。
+托管服务保留固定 Git 来源和全部许可。实际工具列表与 source_commit 由 `/health` 返回，仓库变更不会自动部署。Sites 为 `/mcp` 做 OAuth 身份验证，现有个人插件复用原连接；匿名直连返回带资源发现地址的 401。早期 0.2.1 的 No Auth 说明已由实际连接结果取代，不改变站点公开访问范围。
 
 MCP 适配层的构建与协议测试、ChatGPT 的工具扫描与实际调用分别验证；统计工具的测试不代表远程 MCP 已连接。更新 skill 时须另行更新和部署托管服务，并同步 README 的来源提交；不得将固定版本描述为实时同步。
 
@@ -74,9 +115,9 @@ MCP 适配层的构建与协议测试、ChatGPT 的工具扫描与实际调用�
 
 公网工具每次接收 `paper={text,format,source}` 或 `paper={chunks,format,source}`，不会用不可靠的 Worker 内存假装持久保存论文。chunks 按给定数组顺序精确拼接，不额外插入字符。单篇上限 2,000,000 码点，请求另受 8 MiB 限制；数学节点最多 50,000，测量最多 20,000 个操作段和 50,000 个操作句，超限明确拒绝，不静默截断。原文读取也是无状态的，需要再次携带 paper。
 
-托管服务提供九个工具：保留三个旧入口，增加 analyze_paper、read_paper_source、query_proof_dependencies、prepare_explanation_task、audit_mathematical_exposition 和 measure_exposition。本地版用 upload_paper_chunk 管理进程内上传，公网版用有序 chunks 和单独测量工具；两种接口不能混用。PDF 和固定语言学解析器仅在本地使用，公网只处理已核对的提取文本与八项字级量测。
+当前 Worker 源码提供十个工具：保留三个旧入口，另有 analyze_paper、read_paper_source、query_proof_dependencies、prepare_explanation_task、audit_mathematical_exposition、measure_exposition 和 audit_rewrite。本地版用 upload_paper_chunk 管理进程内上传，Worker 用有序 chunks 和单独测量工具；两种接口不能混用。PDF 和固定语言学解析器仅在本地使用，Worker 处理已核对的提取文本与八项字级量测。
 
-托管保护器检查公式、代码、引文和 URL 的准确序列，并将正文变化统一标为待复核；本地 check 还提供更细的词面和 Unicode 诊断。两者都不证明语义保留。发布前将导出结果写入既有 Sites 检出，使用官方 source workflow 推送、保存和部署；Windows 检出用 `/upstream/** -text` 保留上游文件原始字节，防止 Git 换行转换破坏固定来源指纹。不能把 GitHub 合并或本地构建写成线上发布成功。
+论文审核中的托管保护器检查公式、代码、引文和 URL 的准确序列，并将正文变化统一标为待复核；本地 check 还提供更细的词面和 Unicode 诊断。新增 audit_rewrite 的规则、任务合同与测试输入由 Python 统一导出，Worker 对相同输入返回相同判断与码点位置。两者都不证明语义保留。发布前将导出结果写入既有 Sites 检出，使用官方 source workflow 推送、保存和部署；Windows 检出用 `/upstream/** -text` 保留上游文件原始字节，防止 Git 换行转换破坏固定来源指纹。不能把 GitHub 合并或本地构建写成线上发布成功。
 
 ## 维护与发布
 
