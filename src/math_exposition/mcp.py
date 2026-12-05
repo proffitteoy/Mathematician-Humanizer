@@ -1,20 +1,38 @@
 """Optional local MCP adapter; computation and source documents stay in this process."""
 import argparse
 from pathlib import Path
+from typing import Literal
 import uuid
 
 from math_reader.document import parse_document
 from math_reader.graph import reconstruct
-from style_compiler.editorial import statistical_feedback
 from .prompts import CONTROLLER, PROMPT_VERSION
-from .workflow import audit_exposition, prepare_stage
+from .workflow import audit_exposition, audit_rewrite as check_rewrite, prepare_rewrite, prepare_stage
 
 
 def build_server(resources):
     from mcp.server.fastmcp import FastMCP
 
+    class RewriteServer(FastMCP):
+        strict_tools = frozenset({"prepare_mathematical_rewrite", "audit_rewrite"})
+
+        async def list_tools(self):
+            tools = await super().list_tools()
+            for tool in tools:
+                if tool.name in self.strict_tools:
+                    tool.inputSchema["additionalProperties"] = False
+            return tools
+
+        async def call_tool(self, name, arguments):
+            if name in self.strict_tools:
+                definition = next(t for t in await self.list_tools() if t.name == name)
+                unknown = set(arguments) - definition.inputSchema["properties"].keys()
+                if unknown:
+                    raise ValueError("Unknown arguments: " + ", ".join(sorted(unknown)))
+            return await super().call_tool(name, arguments)
+
     resources = Path(resources)
-    server = FastMCP("Mathematician Humanizer v2", host="127.0.0.1", port=8765)
+    server = RewriteServer("Mathematician Humanizer v2", host="127.0.0.1", port=8765)
     documents, uploads = {}, {}
     max_chars = 2_000_000
 
@@ -126,11 +144,18 @@ def build_server(resources):
                                 language, genre, reader, resources / "research", reference_source, review)
 
     @server.tool()
-    def prepare_mathematical_rewrite(text: str, language: str = "zh", reader: str = "unspecified") -> dict:
-        """Compatibility task for short rewrites, with actual measurements; the caller model writes."""
-        return {"text": text, "guide": (resources / "SKILL.md").read_text(encoding="utf-8"),
-                "statistics": statistical_feedback(text, language, reader=reader),
-                "instruction": "For paper understanding use analyze_paper and the staged protocol; this call does not reconstruct proofs"}
+    def prepare_mathematical_rewrite(text: str, language: Literal["zh", "en", "preserve"] = "zh", reader: str = "unspecified",
+                                     task: Literal["polish", "explain", "proof_audit", "research"] = "polish",
+                                     research: Literal["off", "on_gap", "required"] | None = None,
+                                     citation_policy: Literal["preserve_existing", "add_verified"] | None = None,
+                                     locks: list[str] | None = None, explain_changes: bool = False) -> dict:
+        """Prepare polish/explain/proof_audit/research with scoped rules. Default polish has no search or proof graph. Research and citation additions are separate choices."""
+        return prepare_rewrite(text, language, reader, task, research, citation_policy, locks, explain_changes)
+
+    @server.tool()
+    def audit_rewrite(original: str, candidate: str, task_policy: dict, review: dict | None = None) -> dict:
+        """Check the actual final candidate against the fixed original and task policy. Bind reviews to text/policy/ruleset hashes; no proof graph needed. A measurement or editorial permission is not final acceptance."""
+        return check_rewrite(original, candidate, task_policy, review)
 
     return server
 

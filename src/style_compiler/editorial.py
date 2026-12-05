@@ -11,25 +11,59 @@ from .contracts import Context, Document, Leakage, Provenance, text_hash
 from .features import extract
 from .profiles import supported_surface_features, verified_research_input
 
-# Conservative protection. Explicit literals cover semantic/format boundaries regex cannot infer.
-PROTECTED = re.compile(r'(?ms)^ {0,3}(?P<fence>`{3,}|~{3,})[^\n]*\n.*?^ {0,3}(?P=fence)[^\n]*(?:\n|$)|(?P<ticks>`+)(?!`)(?:(?!(?P=ticks))[^\n])+?(?P=ticks)(?!`)|\$\$.*?\$\$|(?<!\$)\$[^$\n]+\$|\\\[.*?\\\]|\\\(.*?\\\)|^>[^\n]*(?:\n|$)|https?://[^\s<>\]\)]+')
+# Conservative protection. Explicit literals cover boundaries regex cannot infer.
+DISPLAY_ENV = re.compile(r'\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|displaymath)\}.*?\\end\{\1\}', re.S)
+CITATION = re.compile(r'\\(?:cite[a-zA-Z]*|[a-zA-Z]*cite|ref|eqref|[cC]ref|autoref)\*?(?:\[[^\]\n]*\]){0,2}\{[^{}\n]+\}|\[\d+[ \t]*(?:(?:,|;|[-–—])[ \t]*\d+[ \t]*)*\]')
+LINE_START = r'(?<![^\r\n])'
+LINE_BREAK = r'(?:\r\n|(?<!\r)\n|\r(?!\n))'
+HEADING = re.compile(LINE_START + r' {0,3}#{1,6}[ \t]+[^\r\n]*')
+REFERENCE = re.compile(CITATION.pattern + r'|https?://|\]\(')
+PROTECTED = re.compile(r'(?ms)' + LINE_START + r' {0,3}(?P<fence>`{3,}|~{3,})[^\r\n]*' + LINE_BREAK
+    + r'.*?(?:' + LINE_START + r' {0,3}(?P=fence)[^\r\n]*|(?!.))|'
+    + LINE_START + r'(?: {4}|\t)[^\r\n]*(?:' + LINE_BREAK + r'(?:[ \t]*' + LINE_BREAK + r')*(?: {4}|\t)[^\r\n]*)*|'
+    + r'(?P<ticks>`+)(?!`)(?:(?!(?P=ticks)).)+?(?P=ticks)(?!`)|\$\$.*?\$\$|(?<!\$)\$[^$\r\n]+\$|\\\[.*?\\\]|\\\(.*?\\\)|'
+    + DISPLAY_ENV.pattern.replace(r'\1', r'\3') + '|' + CITATION.pattern
+    + r'|(?P<quote>' + LINE_START + r' {0,3}>[^\r\n]*|“[^”\r\n]*”|「[^」\r\n]*」)'
+    + r'|(?<=\]\()(?P<link><[^<>\r\n]+>|[^\s<>\)]+)|https?://[^\s<>\]\)“”「」。！？；，、\x22\x27`]+')
 NUMBER = re.compile(r'(?<![\w])(?:\d[\d,]*(?:\.\d+)?)(?:%|％)?|\d+(?:\.\d+)?(?:年|月|日|元|人|次|小时|分钟|公里|米|倍)')
 LOGIC = re.compile(r'不超过|不少于|至少|至多|最多|仅限|仅|只有|除非|否则|如果|可能|推测|尚未|不得|不能|并非|不|未|no\b|not\b|only\b|unless\b|may\b', re.I)
 SOFT = {
- 'generic_opening': r'在(?:当今|这个|如今).{0,16}(?:时代|世界|背景)|In (?:today.s|the rapidly)',
+ 'generic_opening': r'在(?:当今|这个|如今)[^\n]{0,16}(?:时代|世界|背景)|让我们深入(?:探讨|探索)?|接下来，我们将逐步揭示|In (?:today[^\n]s|the rapidly)|let us delve',
  'automatic_closure': r'总而言之|综上所述|未来可期|Only time will tell|In conclusion',
- 'inflated_significance': r'具有里程碑意义|彰显了|赋能|注入.{0,8}活力|game.chang|testament to',
+ 'inflated_significance': r'具有里程碑意义|至关重要的理论突破|深层本质|彰显了|赋能|注入[^\n]{0,8}活力|game[^\n]chang|testament to',
  'performative_chat': r'希望这对你有帮助|问得好|让我们深入|I hope this helps|Great question',
- 'balanced_template': r'不仅.{0,50}而且|不只是.{0,50}更是|虽然.{0,50}但是|not only.{0,60}but also',
+ 'balanced_template': r'不仅[^\n]{0,50}(?:而且|而是|更是)|不只是[^\n]{0,50}更是|虽然[^\n]{0,50}但是|not only[^\n]{0,60}but also',
  'citation_leak': r'contentReference\[|oaicite:|turn\d+(?:search|fetch)\d+|cite_start|\[INSERT [^\]]+\]',
 }
 DISPLAY_MATH_LIMIT = 3
-DISPLAY_ENV = re.compile(r'\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|displaymath)\}.*?\\end\{\1\}', re.S)
 PRESENTATION_PATTERNS = {
  'presumed_reader_question': r'你(?:可能|也许|或许)会问|读者(?:可能|也许|往往|自然)?会问|不禁要问|再问(?:自己|一句)?|you (?:may|might) (?:ask|wonder)|one might ask',
  'staged_why_question': r'(?:为什么|为何)[^。！？?\n]{0,100}[？?]|(?<![A-Za-z])why(?![A-Za-z])[^.!?\n]{0,100}\?',
  'forced_reframing': r'不是[^。！？?\n]{0,100}而是|并非[^。！？?\n]{0,100}而是|(?<![A-Za-z])not(?![A-Za-z])[^.!?\n]{0,100}(?<![A-Za-z])but(?![A-Za-z])',
 }
+RULESET_VERSION = "rewrite-rules/1.0.3"
+REWRITE_RULES = {key: {"pattern": pattern, "severity": "review", "scope": "prose"}
+                 for key, pattern in (SOFT | PRESENTATION_PATTERNS).items()}
+
+
+def rewrite_findings(text):
+    """Shared rule contract: exact spans, scoped prose, contextual decisions only."""
+    body = HEADING.sub(lambda m: mask(m.group()), prose(text))
+    findings = []
+    for key, rule in REWRITE_RULES.items():
+        for match in re.finditer(rule["pattern"], body, re.I):
+            findings.append({"id": f"{key}:{match.start()}:{match.end()}", "rule_id": key,
+                "severity": rule["severity"], "scope": rule["scope"],
+                "start": match.start(), "end": match.end(), "quote": text[match.start():match.end()],
+                "reason": "Inspect information and argumentative role in context; a match alone does not require deletion"})
+    for finding in presentation(text)["findings"]:
+        if finding["id"] in PRESENTATION_PATTERNS:
+            continue
+        start, end = finding.get("start", 0), finding.get("end", len(text))
+        findings.append({"id": f"{finding['id']}:{start}:{end}", "rule_id": finding["id"],
+            "severity": "review", "scope": "layout", "start": start, "end": end,
+            "quote": text[start:end], "reason": "Review layout; retain necessary derivations and protected source with a reason"})
+    return findings
 
 
 def statistical_feedback(text, language="zh", genre="math_exposition", reader="unspecified",
@@ -81,19 +115,19 @@ def statistical_feedback(text, language="zh", genre="math_exposition", reader="u
 def presentation(text):
     """Locate presentation issues without changing mathematics or rating prose."""
     displays = []
-    for match in PROTECTED.finditer(text):
-        literal = match.group()
-        line_start = text.rfind('\n', 0, match.start()) + 1
-        line_end = text.find('\n', match.end())
-        line_end = len(text) if line_end < 0 else line_end
+    for span in protected_spans(text):
+        literal, start, end = span['literal'], span['start'], span['end']
+        line_start = max(text.rfind('\n', 0, start), text.rfind('\r', 0, start)) + 1
+        line_ends = [i for c in '\r\n' if (i := text.find(c, end)) >= 0]
+        line_end = min(line_ends, default=len(text))
         standalone_inline = (literal.startswith(('$', r'\('))
-            and not text[line_start:match.start()].strip() and not text[match.end():line_end].strip())
-        if literal.startswith(('$$', r'\[')) or standalone_inline:
-            displays.append({'start': match.start(), 'end': match.end()})
+            and not text[line_start:start].strip() and not text[end:line_end].strip())
+        if literal.startswith(('$$', r'\[')) or standalone_inline or DISPLAY_ENV.fullmatch(literal):
+            displays.append({'start': start, 'end': end})
     body = prose(text)
     for match in DISPLAY_ENV.finditer(body):
         displays.append({'start': match.start(), 'end': match.end()})
-    body = DISPLAY_ENV.sub(lambda m: ' ' * len(m.group()), body)
+    body = DISPLAY_ENV.sub(lambda m: mask(m.group()), body)
     displays.sort(key=lambda span: span['start'])
     findings = []
     if len(displays) > DISPLAY_MATH_LIMIT:
@@ -111,8 +145,50 @@ def presentation(text):
             'limits': 'Layout policy, not a learned quality threshold. Inspect real questions and substantive contrasts in context. Preserve protected mathematics; never delete proof content to satisfy the budget.'}
 
 def sha(raw): return hashlib.sha256(raw).hexdigest()
-def protected(text): return [m.group() for m in PROTECTED.finditer(text)]
-def prose(text): return PROTECTED.sub(lambda m: ' ' * len(m.group()), text)
+def has_content(text): return isinstance(text, str) and any(not c.isspace() and unicodedata.category(c) not in {'Cc', 'Cf', 'Cs'} for c in text)
+def mask(text): return ''.join(c if c in '\r\n' else ' ' for c in text)
+
+
+def protected_spans(text):
+    """Keep exact code-point ranges; extend balanced URL destinations, not prose."""
+    spans, previous_end = [], 0
+    for match in PROTECTED.finditer(text):
+        start, end = match.span()
+        if start < previous_end:
+            continue
+        literal, link = match.group(), match.group('link') is not None
+        url = literal.startswith(('http://', 'https://'))
+        if (link or url) and not literal.startswith('<'):
+            depth = literal.count('(') - literal.count(')')
+            if depth > 0:
+                while end < len(text):
+                    char = text[end]
+                    if char.isspace() or char in '<>]“”「」。！？；，、\x22\x27`' or (char == ')' and depth == 0):
+                        break
+                    depth += (char == '(') - (char == ')')
+                    end += 1
+            if not link:
+                while end > start and text[end - 1] in '.,;:!?':
+                    end -= 1
+        literal = text[start:end]
+        reference = link or url or bool(CITATION.fullmatch(literal))
+        if match.group('quote') is not None:
+            reference = bool(REFERENCE.search(literal))
+        spans.append({'start': start, 'end': end, 'literal': literal, 'reference': reference,
+                      'content': match.group('quote') is not None or not reference})
+        previous_end = end
+    return spans
+
+
+def protected(text): return [s['literal'] for s in protected_spans(text)]
+
+
+def prose(text):
+    parts, end = [], 0
+    for span in protected_spans(text):
+        parts.extend((text[end:span['start']], mask(span['literal'])))
+        end = span['end']
+    return ''.join(parts) + text[end:]
 def words(text): return re.findall(r'[\u3400-\u9fff]|\b[\w]+\b', text)
 def summary(text):
     p = prose(text)

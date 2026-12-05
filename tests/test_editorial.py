@@ -28,6 +28,18 @@ class Tests(unittest.TestCase):
     def test_same_number_wrong_actor_not_proven(self):self.assertFalse(check('甲给乙10元。','乙给甲10元。')['semantic_equivalence_proven'])
     def test_duplicate_paragraph(self):self.assertIn('repeated_paragraph',[x['id'] for x in check('甲。','甲。\n\n甲。')['warnings']])
     def test_quote_reordering_blocked(self):self.assertTrue(check('`a`，`b`','`b`，`a`')['blockers'])
+    def test_indented_and_multiline_inline_code_are_protected(self):
+        for a, b in [('Before.\n\n    return 1\n\nAfter.', 'Before.\n\n    return 2\n\nAfter.'),
+                     ('Call `f(x,\n y)`.', 'Call `f(x,\n z)`.'), ('```py\nx=1', '```py\nx=2')]:
+            self.assertTrue(check(a, b)['blockers'])
+    def test_complete_link_destinations_are_protected(self):
+        for a, b in [('See [p](https://example.org/Series_(A)_proof).', 'See [p](https://example.org/Series_(A)_other).'),
+                     ('[p](../proof_(A(B)).md)', '[p](../proof_(A(C)).md)'), ('[p](<proof A.md>)', '[p](<proof B.md>)')]:
+            self.assertTrue(check(a, b)['blockers'])
+        self.assertFalse(check('见 https://example.org。随后取极限。', '见 https://example.org。最后取极限。')['blockers'])
+    def test_quote_terminators_and_line_boundaries_are_not_normalized(self):
+        self.assertFalse(check('> Source', '> Source\n\nNew paragraph.')['blockers'])
+        self.assertTrue(check('Intro\r> Source', 'Intro\r> Altered')['blockers'])
 
 
 class PresentationTests(unittest.TestCase):
@@ -73,4 +85,13 @@ class PresentationTests(unittest.TestCase):
 
     def test_direct_mathematical_prose_needs_no_presentation_flag(self):
         self.assertFalse(presentation('投影确定最优拟合向量，核刻画系数的自由度。')['review_required'])
+
+    def test_heading_after_quote_and_cr_line_breaks_keep_scope_and_offsets(self):
+        from style_compiler.editorial import rewrite_findings
+        for separator in ('\n', '\r\n', '\r'):
+            text = '> Source' + separator + '# Why compactness?' + separator + 'It gives a finite cover.'
+            self.assertEqual(rewrite_findings(text), [])
+            self.assertFalse(check('> Source', '> Source' + separator + separator + 'Text.')['blockers'])
+        text = 'Intro.\u2028# Why does it hold?\nProof.'
+        self.assertEqual(rewrite_findings(text)[0]['quote'], 'Why does it hold?')
 if __name__=='__main__':unittest.main()

@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class DeliveryTests(unittest.TestCase):
     def test_exactly_one_skill(self):
-        skills = list(ROOT.rglob("SKILL.md"))
+        # Ignored build exports may contain a pinned copy of the single source skill.
+        skills = [p for p in ROOT.rglob("SKILL.md") if not p.is_relative_to(ROOT / "artifacts")]
         self.assertEqual(skills, [ROOT / "SKILL.md"])
         self.assertFalse(skills[0].is_symlink())
         self.assertFalse((ROOT / "skills").exists())
