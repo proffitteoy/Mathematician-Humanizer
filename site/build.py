@@ -16,7 +16,7 @@ from math_exposition.prompts import (CONTROLLER, PROMPTS, PROMPT_VERSION, TASK_D
                                      REWRITE_COMMON, REWRITE_INSTRUCTIONS, REWRITE_REVIEW, REWRITE_RESEARCH, REWRITE_CITATIONS)
 from math_exposition.workflow import audit_rewrite, prepare_rewrite
 from style_compiler import __version__
-from style_compiler.editorial import (CITATION, DISPLAY_ENV, DISPLAY_MATH_LIMIT, HEADING, REFERENCE, PRESENTATION_PATTERNS,
+from style_compiler.editorial import (CITATION, DISPLAY_ENV, DISPLAY_MATH_LIMIT, FEEDBACK_LOCATION_LIMIT, HEADING, REFERENCE, PRESENTATION_PATTERNS, apply_text_edits,
                                      PROTECTED, REWRITE_RULES, RULESET_VERSION, statistical_feedback)
 from style_compiler.profiles import supported_surface_features, verified_research_input
 
@@ -68,7 +68,7 @@ def main():
             "space_ranges": ranges(str.isspace), "digit_ranges": ranges(str.isdigit),
             "decimal_ranges": ranges(lambda c: unicodedata.category(c) == "Nd"),
             "empty_ranges": ranges(lambda c: c.isspace() or unicodedata.category(c) in {"Cc", "Cf", "Cs"}),
-            "protected_pattern": PROTECTED.pattern, "display_math_limit": DISPLAY_MATH_LIMIT,
+            "protected_pattern": PROTECTED.pattern, "display_math_limit": DISPLAY_MATH_LIMIT, "feedback_location_limit": FEEDBACK_LOCATION_LIMIT,
             "display_env_pattern": DISPLAY_ENV.pattern, "presentation_patterns": PRESENTATION_PATTERNS,
             "citation_pattern": CITATION.pattern, "heading_pattern": HEADING.pattern, "reference_pattern": REFERENCE.pattern,
             "rewrite_rules": REWRITE_RULES, "ruleset_version": RULESET_VERSION,
@@ -103,7 +103,9 @@ def main():
     annotations = json.loads(committed_bytes(commit, "examples/argument.annotations.json"))
     fixtures = [{"text": text, "expected": statistical_feedback(text)} for text in ["", "\ufeff甲。\r\n乙乙。😀", "A. Smith has 3.14.\n甲乙！丙丙丙？", "\u001c甲。\n\U0002ebf0乙。", "。\n".join("甲" * (i+1) for i in range(25)),
         "😀你可能会问，为什么要投影？这不是技巧，而是关键。\n$$a=b$$\n\\[c=d\\]\n$e=f$\n\\begin{equation}g=h\\end{equation}",
-        "```tex\n$$code$$\n你可能会问，为什么？\n```\n> 这不是判断，而是引文。\n若 $x>0$，有 $x^2>0$。"]]
+        "```tex\n$$code$$\n你可能会问，为什么？\n```\n> 这不是判断，而是引文。\n若 $x>0$，有 $x^2>0$。",
+        "😀条件成立。\r\n\r\n😀条件成立。\r\n> 😀条件成立。\r\n`😀条件成立。`",
+        "\u001c甲。\u001c\r\n甲。\r\n\ufeff甲。"]]
     goldens = {"statistics": fixtures, "example": {"paper": paper, "document": doc, "annotations": annotations, "graph": reconstruct(doc, annotations)},
                "parsing": [{"paper": {"text": text, "format": fmt, "source": "fixture"}, "expected": parse_document(text, fmt, "fixture")}
                            for text, fmt in [("\ufeff😀\r\n"+paper["text"], "latex"), ("# Results\n```tex\nTheorem fake\n```\n**Theorem 1.** X.\nProof. Y.\n# Next\nZ.", "markdown"), ("定理1：结论。\n证明：理由。", "text"),
@@ -169,6 +171,22 @@ def main():
             decisions=[{"finding_id": f["id"], "status": "retain", "reason": "Synthetic contextual decision for parity testing only"} for f in unreviewed["review_findings"]])
         goldens["rewrites"].append({"original": original, "candidate": candidate, "options": options, "prepared": prepared,
             "policy": policy, "unreviewed": unreviewed, "review": review, "reviewed": audit_rewrite(original, candidate, policy, review)})
+    text = "😀甲。\r\n乙。"
+    edits = [{"start": 1, "end": 2, "quote": "甲", "replacement": "甲甲", "reason": "Synthetic first edit"},
+             {"start": 5, "end": 6, "quote": "乙", "replacement": "丙", "reason": "Synthetic second edit"}]
+    base = hashlib.sha256(text.encode()).hexdigest()
+    goldens["patches"] = []
+    for patch in [{"base_sha256": base, "edits": edits}, {"base_sha256": "stale", "edits": edits},
+                  {"base_sha256": base, "edits": []}, {"base_sha256": base, "edits": edits[::-1]},
+                  {"base_sha256": base, "edits": [dict(edits[0], quote="wrong")]},
+                  {"base_sha256": base, "edits": [edits[0], dict(edits[1], start=1)]},
+                  {"base_sha256": base, "edits": [dict(edits[0], start=0, end=0, quote="", replacement="前言：")]}]:
+        fixture = {"text": text, "patch": patch}
+        try:
+            fixture["expected"] = apply_text_edits(text, patch)
+        except ValueError:
+            fixture["error"] = True
+        goldens["patches"].append(fixture)
     (output / "goldens.json").write_text(json.dumps(goldens, ensure_ascii=False, allow_nan=False), encoding="utf-8")
     if output != ROOT / "site":
         (output / "data.json").write_text(json.dumps(data, ensure_ascii=False, allow_nan=False), encoding="utf-8", newline="\n")

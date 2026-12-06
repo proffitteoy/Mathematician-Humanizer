@@ -25,6 +25,8 @@ If the plugin is already connected, keep using that connection. New connections 
 
 For a sentence or paragraph, ask to polish it while preserving meaning, formulas, and citations. In the current source, `prepare_mathematical_rewrite` defaults to `polish`, with no search or proof graph; `audit_rewrite` checks the actual candidate. Research and added citations are separate choices. These new interfaces have not been deployed as part of this change; check the service status for available tools.
 
+Revisions support exact local edits bound to the candidate hash, followed by a fresh audit. Feedback separates expression measurements from declared mathematical coverage. Counts and repeated prose lines support review; they do not certify meaning or writing quality. See the [runtime protocol](docs/architecture.md#短文任务与最终候选) for patch and host contracts.
+
 For an assistant that supports local skills, install [SKILL.md](SKILL.md) and invoke `$mathematician-humanizer`. See the [local installation instructions](docs/architecture.md#本地-skill-安装).
 
 ## Examples

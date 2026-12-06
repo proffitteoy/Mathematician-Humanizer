@@ -15,6 +15,7 @@ except ImportError:
     SDK_AVAILABLE = False
 
 from math_reader.document import parse_document
+from style_compiler.contracts import text_hash
 from test_math_reader import PAPER, annotations
 from test_exposition import DRAFT, review, rewrite_review
 
@@ -79,6 +80,13 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 checked = await call("audit_rewrite", original=rewrite["text"], candidate=rewrite["text"], task_policy=rewrite["task_policy"],
                                      review=rewrite_review(rewrite["text"], rewrite["text"], rewrite["task_policy"]))
                 self.assertEqual(checked["next_action"], "accept")
+                patch = {"base_sha256": text_hash(rewrite["text"]), "edits": [
+                    {"start": 0, "end": 2, "quote": "条件", "replacement": "假设", "reason": "Synthetic local edit"}]}
+                patched = await call("audit_rewrite", original=rewrite["text"], candidate=rewrite["text"],
+                                     task_policy=rewrite["task_policy"], edits=patch)
+                self.assertEqual(patched["patched_candidate"], "假设不能删除[1]。")
+                self.assertEqual(patched["statistics"]["text_sha256"], patched["candidate_sha256"])
+                self.assertEqual(patched["next_action"], "needs_review")
 
                 text = PAPER + "\n" + "😀 full context " * 2500
                 first = await call("upload_paper_chunk", text=text[:10000], index=0, total=3)
@@ -98,6 +106,14 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 graph = await call("query_proof_dependencies", document_id=identity, annotations=data)
                 self.assertEqual(graph["prerequisite_order"], ["n1", "n2", "n4", "n6"])
                 self.assertFalse(graph["findings"])
+                incomplete = annotations(doc)
+                target = incomplete["main_theorems"][0]
+                incomplete["arguments"][target] = None
+                missing = await call("audit_mathematical_exposition", document_id=identity, annotations=incomplete,
+                                     baseline=DRAFT, candidate=DRAFT)
+                self.assertFalse(missing["editorial_revision_allowed"])
+                self.assertEqual(missing["mathematics"]["coverage"]["reviewed_arguments"], 0)
+                self.assertIn({"id": "missing_argument_record", "node": target}, missing["mathematics"]["graph_findings"])
                 task = await call("prepare_explanation_task", stage="motivation", document_id=identity, annotations=data)
                 self.assertEqual(task["prompt_version"], "2.0.2")
                 audited = await call("audit_mathematical_exposition", document_id=identity, annotations=data,

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import worker, { parseDocument, reconstruct, statistics, presentation, prepareRewrite, auditRewrite } from './dist/server/index.js';
+import worker, { parseDocument, reconstruct, statistics, presentation, prepareRewrite, auditRewrite, applyTextEdits } from './dist/server/index.js';
 
 const fixtures = JSON.parse(readFileSync(new URL('./goldens.json', import.meta.url), 'utf8'));
 const example = fixtures.example;
@@ -163,6 +163,54 @@ test('task policy, every candidate rule and Unicode span match Python on shared 
     assert.deepEqual(await auditRewrite(f.original, f.candidate, f.policy, f.review), f.reviewed);
     for (const issue of f.unreviewed.review_findings) assert.equal(Array.from(f.candidate).slice(issue.start, issue.end).join(''), issue.quote);
   }
+});
+
+test('atomic edits match Python for astral characters, CRLF, insertions and invalid patches', async () => {
+  for (const f of fixtures.patches) {
+    if (f.error) await assert.rejects(applyTextEdits(f.text, f.patch));
+    else assert.equal(await applyTextEdits(f.text, f.patch), f.expected);
+  }
+  const f = fixtures.patches[0], task = await prepareRewrite(f.text);
+  const checked = await call('audit_rewrite', { original: f.text, candidate: f.text, task_policy: task.task_policy, edits: f.patch });
+  assert.equal(checked.patched_candidate, f.expected);
+  assert.equal(checked.next_action, 'needs_review');
+  assert.equal(checked.statistics.text_sha256, checked.candidate_sha256);
+  assert.equal(checked.statistics.diagnostics.protected_spans, 0);
+  const old = structuredClone(fixtures.rewrites[0].review);
+  await assert.rejects(auditRewrite(f.text, f.text, task.task_policy, old, f.patch), /stale/);
+});
+
+test('paper audit reports declared coverage and rechecks patched prose', async () => {
+  const hash = text => createHash('sha256').update(text).digest('hex');
+  const patch = { base_sha256: hash(draft), edits: [{ start: 0, end: 2, quote: '投影', replacement: '正交投影', reason: 'Synthetic exact edit' }] };
+  const audit = await call('audit_mathematical_exposition', { paper: example.paper, annotations: example.annotations, baseline: draft, candidate: draft, edits: patch });
+  assert.equal(audit.patched_candidate, '正交' + draft);
+  assert.equal(audit.editorial_revision_allowed, false);
+  assert.equal(audit.mathematics.coverage.declared_read_codepoints, Array.from(example.paper.text).length);
+  assert.equal(audit.mathematics.coverage.prerequisite_statuses.reviewed, 4);
+  assert.equal(audit.mathematics.coverage.reviewed_arguments, 1);
+  assert.equal(audit.mathematics.mathematical_validity, 'not_certified');
+  const incomplete = structuredClone(example.annotations);
+  incomplete.arguments[incomplete.main_theorems[0]] = null;
+  const missing = await call('audit_mathematical_exposition', { paper: example.paper, annotations: incomplete, baseline: draft, candidate: draft });
+  assert.equal(missing.editorial_revision_allowed, false);
+  assert.equal(missing.mathematics.coverage.reviewed_arguments, 0);
+  assert.ok(missing.mathematics.graph_findings.some(f => f.id === 'missing_argument_record'));
+});
+
+test('short rewrite feedback keeps exact counts while bounding location samples', async () => {
+  const text = '甲。\n'.repeat(10000);
+  const task = await prepareRewrite(text);
+  const checked = await auditRewrite(text, text, task.task_policy);
+  for (const value of [task.statistics, checked.statistics]) {
+    assert.equal(value.detail, 'summary');
+    assert.equal(value.diagnostics.repeated_prose_line_count, 9999);
+    assert.equal(value.diagnostics.repeated_prose_lines.length, 10);
+    assert.equal(value.diagnostics.repeat_locations_omitted, 9989);
+    assert.ok(!('sentences' in value.measurement));
+  }
+  assert.ok(Buffer.byteLength(JSON.stringify(checked)) < 250000);
+  assert.equal((await statistics(text)).measurement.sentences.length, 10000);
 });
 
 test('candidate audits reject stale source, draft, policy, ruleset and malformed review claims', async () => {

@@ -7,7 +7,7 @@ from math_reader.document import validate_document
 from math_reader.graph import reconstruct, validate_evidence
 from style_compiler.contracts import text_hash
 from style_compiler.editorial import (DISPLAY_MATH_LIMIT, RULESET_VERSION, has_content,
-                                     lint, protected, protected_spans, rewrite_findings, statistical_feedback)
+                                     apply_text_edits, compact_feedback, lint, protected_spans, statistical_feedback)
 
 
 def resolve_task_policy(task="polish", research=None, citation_policy=None, locks=None, explain_changes=False,
@@ -70,18 +70,23 @@ def prepare_rewrite(text, language="zh", reader="unspecified", task="polish", re
             "review_instruction": REWRITE_REVIEW, "full_guide_tool": "get_writing_guide",
             "required_steps": (["literature"] if policy["research"] == "required" else []) + ["rewrite", "audit_rewrite"],
             "conditional_steps": ["literature"] if policy["research"] == "on_gap" else [],
-            "statistics": statistical_feedback(text, measurement_language, reader=reader)}
+            "statistics": compact_feedback(statistical_feedback(text, measurement_language, reader=reader))}
 
 
-def audit_rewrite(original, candidate, task_policy, review=None):
+def audit_rewrite(original, candidate, task_policy, review=None, edits=None):
     """Audit a short candidate against the fixed original; no proof graph or model calls."""
     policy = _rewrite_policy(task_policy)
     if not has_content(original) or len(original) > 30000 or not isinstance(candidate, str) or len(candidate) > 30000:
         raise ValueError("Rewrite texts must fit the 30,000-code-point contract")
+    if edits is not None:
+        candidate = apply_text_edits(candidate, edits)
+        if len(candidate) > 30000:
+            raise ValueError("Patched rewrite exceeds 30,000 Unicode code points")
     bindings = {"original_sha256": text_hash(original), "candidate_sha256": text_hash(candidate),
                 "policy_sha256": _policy_hash(policy), "ruleset_version": RULESET_VERSION}
     blockers = []
-    old = protected(original)
+    old_spans = protected_spans(original)
+    old = [span["literal"] for span in old_spans]
     # Existing protected spans stay in sequence; additions follow this task's authorization.
     index = 0
     for span in protected_spans(candidate):
@@ -92,10 +97,13 @@ def audit_rewrite(original, candidate, task_policy, review=None):
               and (not span["reference"] or policy["citation_policy"] == "add_verified")):
             continue
         else:
-            blockers.append({"id": "protected_content_changed", "reason": "Protected math, code, quotations, URLs or existing citations changed"})
+            blockers.append({"id": "protected_content_changed", "reason": "Protected math, code, quotations, URLs or existing citations changed",
+                             "start": span["start"], "end": span["end"], "quote": literal,
+                             "expected_original": old[index] if index < len(old) else None})
             break
     if index != len(old) and not blockers:
-        blockers.append({"id": "protected_content_changed", "reason": "Protected source content is missing or reordered"})
+        blockers.append({"id": "protected_content_changed", "reason": "Protected source content is missing or reordered",
+                         "missing_original_spans": old_spans[index:]})
     for literal in policy["locks"]:
         if literal not in original:
             raise ValueError("Lock absent from original")
@@ -103,7 +111,11 @@ def audit_rewrite(original, candidate, task_policy, review=None):
             blockers.append({"id": "explicit_lock_changed", "literal": literal})
     if not has_content(candidate):
         blockers.append({"id": "empty_candidate", "reason": "The final text is empty"})
-    findings = rewrite_findings(candidate)
+    language = policy["language"]
+    if language == "preserve":
+        language = "zh" if re.search(r'[\u3400-\u9fff]', original) else "en"
+    feedback = statistical_feedback(candidate, language, reader=policy["reader"])
+    findings = copy.deepcopy(feedback["review_findings"])
     required = [c for c in policy["required_checks"] if c != "protected_content"]
     checks, decisions, kind = [], {}, None
     if review is not None:
@@ -142,7 +154,15 @@ def audit_rewrite(original, candidate, task_policy, review=None):
     action = ("revise" if blockers or any(c["status"] == "fail" for c in checks) or any(f["status"] == "revise" for f in findings)
               else "needs_review" if review is None or any(c["status"] == "unresolved" for c in checks) or any(f["status"] == "unresolved" for f in findings)
               else "accept")
+    targets = [{"id": f["id"], "start": f["start"], "end": f["end"], "quote": f["quote"],
+                "reason": f["review_reason"], "basis": "editorial_review"} for f in findings if f["status"] == "revise"]
+    targets.extend({"id": c["id"], "start": c["start"], "end": c["end"], "quote": c["quote"],
+                    "reason": c["reason"], "basis": "content_review"} for c in checks if c["status"] == "fail")
+    targets.extend({"id": b["id"], "start": b["start"], "end": b["end"], "quote": b["quote"],
+                    "reason": b["reason"], "basis": "protected_content"} for b in blockers if "start" in b)
     return {"schema": "rewrite-audit/1", **bindings, "candidate_characters": len(candidate), "blockers": blockers, "review_findings": findings,
+            "statistics": compact_feedback(feedback), "revision_targets": targets,
+            **({"patched_candidate": candidate} if edits is not None else {}),
             "required_checks": policy["required_checks"], "content_checks": copy.deepcopy(checks),
             "review_provenance": {"mechanical": "programmatic", "content": "caller_reported",
                                   "claimed_kind": kind, "execution_verified": False},
@@ -160,7 +180,11 @@ def run_rewrite(original, task_policy, generate, reviewer, max_revisions=2):
     candidate, checked = None, None
     for attempt in range(max_revisions + 1):
         try:
-            candidate = generate(copy.deepcopy({**task, "previous_candidate": candidate, "feedback": checked, "attempt": attempt}))
+            generated = generate(copy.deepcopy({**task, "previous_candidate": candidate, "feedback": checked, "attempt": attempt,
+                "response_format": "text" if attempt == 0 else "exact_edits",
+                "base_sha256": None if candidate is None else text_hash(candidate),
+                **({"revision_instruction": "Return {base_sha256,edits:[{start,end,quote,replacement,reason}]} in candidate Unicode coordinates; change only diagnosed problems. Never regenerate the full draft."} if attempt else {})}))
+            candidate = generated if attempt == 0 else apply_text_edits(candidate, generated)
             checked = audit_rewrite(original, candidate, policy)
             if not checked["blockers"]:
                 assessment = reviewer(copy.deepcopy({"original": original, "candidate": candidate, "task_policy": policy, "audit": checked, "instruction": task["review_instruction"]}))
@@ -169,14 +193,21 @@ def run_rewrite(original, task_policy, generate, reviewer, max_revisions=2):
             return {"status": "needs_review", "attempts": attempt + 1, "error": f"{type(exc).__name__}: {exc}", "audit": checked}
         if checked["next_action"] == "accept":
             return {"status": "accepted", "attempts": attempt + 1, "text": candidate, "audit": checked}
+        if checked["next_action"] == "needs_review":
+            return {"status": "needs_review", "attempts": attempt + 1, "audit": checked}
     return {"status": "needs_review", "attempts": max_revisions + 1, "audit": checked}
 
 
 def audit_exposition(document, annotations, baseline, candidate, language="zh", genre="math_exposition",
-                     reader="unspecified", research=None, reference_source=None, review=None):
+                     reader="unspecified", research=None, reference_source=None, review=None, edits=None):
+    if edits is not None:
+        candidate = apply_text_edits(candidate, edits)
     graph = reconstruct(document, annotations)
-    return _audit_reconstruction(graph, document, annotations, baseline, candidate, language, genre,
-                                reader, research, reference_source, review)
+    result = _audit_reconstruction(graph, document, annotations, baseline, candidate, language, genre,
+                                  reader, research, reference_source, review)
+    if edits is not None:
+        result["patched_candidate"] = candidate
+    return result
 
 
 def _audit_reconstruction(graph, document, annotations, baseline, candidate, language, genre,
@@ -208,6 +239,20 @@ def _audit_reconstruction(graph, document, annotations, baseline, candidate, lan
     mathematics = {"status": "review_recorded" if accepted else "review_required",
                    "graph_findings": graph["findings"], "review": review,
                    "mathematical_validity": "not_certified"}
+    order = graph["prerequisite_order"]
+    statuses = [graph["coverage"].get(n, {}).get("status") for n in order]
+    statuses = [s if s in {"reviewed", "assumed", "gap"} else "missing" for s in statuses]
+    mathematics["coverage"] = {
+        "source_codepoints": len(document["text"]),
+        "declared_read_codepoints": len(document["text"]) - sum(r["end"] - r["start"] for r in graph["unread_ranges"]),
+        "prerequisites": len(order),
+        "prerequisite_statuses": {status: statuses.count(status)
+                                  for status in ("reviewed", "assumed", "gap", "missing")},
+        "targets": len(graph["targets"]),
+        "reviewed_arguments": sum((graph["arguments"].get(n) or {}).get("status") == "reviewed" for n in graph["targets"]),
+        "claim_bases": {basis: sum(c["basis"] == basis for c in graph["claims"])
+                        for basis in ("explicit_source", "reconstruction", "unverified")},
+        "provenance": "caller_annotations_checked_against_source; not comprehension or proof certification"}
     gate = accepted and not graph["findings"] and not protected["blockers"]
     feedback = statistical_feedback(candidate, language, genre, reader, research, reference_source)
     return {"schema": "exposition-audit/1", "candidate_sha256": text_hash(candidate),
