@@ -138,10 +138,11 @@ def build_server(resources):
     @server.tool()
     def audit_mathematical_exposition(document_id: str, annotations: dict, baseline: str, candidate: str,
                                       language: str = "zh", genre: str = "math_exposition", reader: str = "unspecified",
-                                      reference_source: str | None = None, review: dict | None = None) -> dict:
+                                      reference_source: str | None = None, review: dict | None = None,
+                                      edits: dict | None = None) -> dict:
         """Execute separate source/MAR, protected-content and statistical audits; no proof certification."""
         return audit_exposition(source(document_id), annotations_with_sources(annotations), baseline, candidate,
-                                language, genre, reader, resources / "research", reference_source, review)
+                                 language, genre, reader, resources / "research", reference_source, review, edits)
 
     @server.tool()
     def prepare_mathematical_rewrite(text: str, language: Literal["zh", "en", "preserve"] = "zh", reader: str = "unspecified",
@@ -153,9 +154,10 @@ def build_server(resources):
         return prepare_rewrite(text, language, reader, task, research, citation_policy, locks, explain_changes)
 
     @server.tool()
-    def audit_rewrite(original: str, candidate: str, task_policy: dict, review: dict | None = None) -> dict:
+    def audit_rewrite(original: str, candidate: str, task_policy: dict, review: dict | None = None,
+                      edits: dict | None = None) -> dict:
         """Check the actual final candidate against the fixed original and task policy. Bind reviews to text/policy/ruleset hashes; no proof graph needed. A measurement or editorial permission is not final acceptance."""
-        return check_rewrite(original, candidate, task_policy, review)
+        return check_rewrite(original, candidate, task_policy, review, edits)
 
     return server
 

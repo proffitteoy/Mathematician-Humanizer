@@ -116,6 +116,8 @@ def main():
         try:
             if configuration == "task_scoped_audited":
                 def generate(data):
+                    if data["response_format"] == "exact_edits":
+                        return json.loads(invoke("只输出可解析的局部补丁 JSON {base_sha256,edits:[{start,end,quote,replacement,reason}]}。使用反馈给出的候选位置，未涉及的文字保持原样，不返回全文。\n" + user + "\n" + json.dumps(data, ensure_ascii=False)))
                     return invoke(prefix + user + "\n本次任务和反馈：\n" + json.dumps(data, ensure_ascii=False))
                 def reviewer(data):
                     text = invoke("你是本次单独调用的 reviewer，未看到生成过程。只基于原文、候选和合同检查，不能自称专家或独立认证。只输出可解析的 review JSON。宿主将绑定本次请求的哈希，不要求你计算或重抄哈希。仅在核对外部来源时使用 web search，不读取本地文件或执行 shell。全文检查的区间为 [0,audit.candidate_characters)，quote 为完整候选。\n" + json.dumps(data, ensure_ascii=False))

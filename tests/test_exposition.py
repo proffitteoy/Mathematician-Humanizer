@@ -8,7 +8,7 @@ from math_reader.graph import reconstruct
 from math_exposition.prompts import PROMPTS
 from math_exposition.workflow import audit_exposition, audit_rewrite, prepare_rewrite, prepare_stage, resolve_task_policy, run_rewrite
 from style_compiler.contracts import text_hash
-from style_compiler.editorial import statistical_feedback
+from style_compiler.editorial import apply_text_edits, compact_feedback, statistical_feedback
 from test_math_reader import PAPER, anchor, annotations
 
 
@@ -28,6 +28,36 @@ def rewrite_review(original, candidate, policy, status="pass"):
 
 
 class RewriteTests(unittest.TestCase):
+    def test_initial_generation_has_only_the_text_output_contract(self):
+        tasks = []
+        policy = resolve_task_policy()
+        result = run_rewrite("结论成立。", policy, lambda task: tasks.append(task) or task["text"],
+                             lambda data: rewrite_review(data["original"], data["candidate"], policy))
+        self.assertEqual(result["status"], "accepted")
+        self.assertEqual(tasks[0]["response_format"], "text")
+        self.assertNotIn("revision_instruction", tasks[0])
+
+    def test_host_feedback_keeps_model_inputs_compact_for_a_maximum_size_short_text(self):
+        text = "甲。\n" * 10000
+        policy = resolve_task_policy()
+        captured = {}
+        def generate(task):
+            captured["generator"] = task
+            return text
+        def reviewer(data):
+            captured["reviewer"] = data
+            return rewrite_review(data["original"], data["candidate"], policy)
+        result = run_rewrite(text, policy, generate, reviewer)
+        self.assertEqual(result["status"], "accepted")
+        for request in captured.values():
+            self.assertLess(len(json.dumps(request, ensure_ascii=False).encode("utf-8")), 250000)
+        summary = captured["reviewer"]["audit"]["statistics"]
+        self.assertEqual(summary["text_sha256"], text_hash(text))
+        self.assertEqual(summary["diagnostics"]["repeated_prose_line_count"], 9999)
+        self.assertLessEqual(len(summary["diagnostics"]["repeated_prose_lines"]), 10)
+        self.assertNotIn("sentences", summary["measurement"])
+        self.assertEqual(len(statistical_feedback(text)["measurement"]["sentences"]), 10000)
+
     def test_polish_is_complete_without_research_or_proof_annotations(self):
         task = prepare_rewrite(r"若 $x>0$，结论成立\cite{a}[1]。")
         self.assertEqual(task["task_policy"]["research"], "off")
@@ -188,7 +218,13 @@ class RewriteTests(unittest.TestCase):
         original, policy, seen = "结论成立。", resolve_task_policy(), []
         def generate(task):
             seen.append(task)
-            return "候选一。" if task["attempt"] == 0 else "候选二。\r\n"
+            if task["attempt"] == 0:
+                return "候选一。"
+            self.assertEqual(task["response_format"], "exact_edits")
+            self.assertIn("revision_instruction", task)
+            self.assertTrue(task["feedback"]["revision_targets"])
+            return {"base_sha256": task["base_sha256"], "edits": [
+                {"start": 2, "end": 4, "quote": "一。", "replacement": "二。\r\n", "reason": "Fix the reviewed candidate"}]}
         def reviewer(data):
             status = "fail" if data["candidate"] == "候选一。" else "pass"
             return rewrite_review(data["original"], data["candidate"], data["task_policy"], status)
@@ -208,7 +244,7 @@ class RewriteTests(unittest.TestCase):
         def reviewer(data):
             return rewrite_review(data["original"], data["candidate"], data["task_policy"], "unresolved")
         result = run_rewrite(original, policy, generate, reviewer)
-        self.assertEqual(result["attempts"], 3)
+        self.assertEqual(result["attempts"], 1)
         self.assertNotIn("text", result)
         self.assertEqual(policy["new_claims"], "forbid")
         def broken(data):
@@ -217,6 +253,80 @@ class RewriteTests(unittest.TestCase):
         self.assertEqual(result["status"], "needs_review")
         self.assertNotIn("text", result)
         self.assertIn("Review unavailable", result["error"])
+
+    def test_exact_edits_preserve_unmodified_unicode_and_reject_stale_or_overlapping_spans(self):
+        text = "😀甲。\r\n乙。\r\n保持原样。"
+        patch = {"base_sha256": text_hash(text), "edits": [
+            {"start": 1, "end": 2, "quote": "甲", "replacement": "甲甲", "reason": "First local fix"},
+            {"start": 5, "end": 6, "quote": "乙", "replacement": "丙", "reason": "Second local fix"}]}
+        self.assertEqual(apply_text_edits(text, patch), "😀甲甲。\r\n丙。\r\n保持原样。")
+        for change in (lambda p: p.update(base_sha256=text_hash(text + "x")),
+                       lambda p: p["edits"][0].update(quote="错"),
+                       lambda p: p["edits"][1].update(start=1),
+                       lambda p: p["edits"].reverse(),
+                       lambda p: p.update(edits=[])):
+            bad = copy.deepcopy(patch)
+            change(bad)
+            with self.assertRaises(ValueError):
+                apply_text_edits(text, bad)
+        self.assertEqual(text, "😀甲。\r\n乙。\r\n保持原样。")
+
+    def test_patch_audit_uses_current_candidate_statistics_and_invalidates_old_review(self):
+        original = "😀结论成立。\r\n其他文字。"
+        policy = resolve_task_policy()
+        patch = {"base_sha256": text_hash(original), "edits": [
+            {"start": 1, "end": 3, "quote": "结论", "replacement": "结果", "reason": "Local expression change"}]}
+        receipt = audit_rewrite(original, original, policy, edits=patch)
+        expected = "😀结果成立。\r\n其他文字。"
+        self.assertEqual(receipt["patched_candidate"], expected)
+        self.assertEqual(receipt["statistics"], compact_feedback(statistical_feedback(expected)))
+        self.assertEqual(receipt["next_action"], "needs_review")
+        with self.assertRaisesRegex(ValueError, "stale"):
+            audit_rewrite(original, original, policy, rewrite_review(original, original, policy), patch)
+        math = "若 $x>0$。"
+        patch = {"base_sha256": text_hash(math), "edits": [
+            {"start": 4, "end": 5, "quote": ">", "replacement": r"\geq", "reason": "Forbidden condition change"}]}
+        self.assertTrue(audit_rewrite(math, math, policy, edits=patch)["blockers"])
+
+    def test_host_rejects_full_regeneration_and_does_not_retry_missing_reviews(self):
+        policy = resolve_task_policy()
+        result = run_rewrite("原文。", policy, lambda task: "候选。",
+                             lambda data: rewrite_review(data["original"], data["candidate"], policy, "fail"))
+        self.assertNotIn("text", result)
+        self.assertIn("Patch is stale or invalid", result["error"])
+        seen = []
+        result = run_rewrite("原文。", policy, lambda task: seen.append(task) or "候选。",
+                             lambda data: rewrite_review(data["original"], data["candidate"], policy, "unresolved"))
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(result["status"], "needs_review")
+
+    def test_patch_budget_exhaustion_never_returns_an_unaccepted_text(self):
+        policy = resolve_task_policy()
+        def generate(task):
+            if task["attempt"] == 0:
+                return "候选。"
+            text = task["previous_candidate"]
+            return {"base_sha256": task["base_sha256"], "edits": [
+                {"start": 2, "end": 3, "quote": text[2:3], "replacement": "！" if text[2:3] == "。" else "。", "reason": "Synthetic local revision"}]}
+        result = run_rewrite("原文。", policy, generate,
+                             lambda data: rewrite_review(data["original"], data["candidate"], policy, "fail"))
+        self.assertEqual(result["attempts"], 3)
+        self.assertNotIn("text", result)
+
+    def test_expression_diagnostics_have_exact_locations_and_explicit_missing_capabilities(self):
+        line = "😀条件成立。"
+        text = line + "\r\n\r\n" + line + "\r\n> " + line + "\r\n`" + line + "`"
+        feedback = statistical_feedback(text)
+        repeats = feedback["diagnostics"]["repeated_prose_lines"]
+        self.assertEqual(len(repeats), 1)
+        self.assertEqual(repeats[0]["start"], len(line) + 4)
+        self.assertEqual(text[repeats[0]["start"]:repeats[0]["end"]], line)
+        self.assertEqual(text[repeats[0]["first_start"]:repeats[0]["first_end"]], line)
+        self.assertEqual(feedback["capabilities"]["linguistic"], "local_parser_not_connected")
+        self.assertIsNone(feedback["quality_score"])
+        self.assertEqual(len(feedback["measurement"]["features"]), 8)
+        different = statistical_feedback("若 $x>0$，结论成立。\n若 $y>0$，结论成立。")
+        self.assertFalse(different["diagnostics"]["repeated_prose_lines"])
 
 
 def review(document, candidate=DRAFT):
@@ -231,6 +341,40 @@ class ExpositionTests(unittest.TestCase):
     def setUp(self):
         self.doc = parse_document(PAPER)
         self.data = annotations(self.doc)
+
+    def test_null_argument_record_returns_a_missing_finding_without_crashing(self):
+        target = self.data["main_theorems"][0]
+        self.data["arguments"][target] = None
+        result = audit_exposition(self.doc, self.data, DRAFT, DRAFT)
+        self.assertFalse(result["editorial_revision_allowed"])
+        self.assertEqual(result["mathematics"]["coverage"]["reviewed_arguments"], 0)
+        self.assertIn({"id": "missing_argument_record", "node": target}, result["mathematics"]["graph_findings"])
+
+    def test_mathematical_coverage_reports_declarations_separately_from_expression(self):
+        result = audit_exposition(self.doc, self.data, DRAFT, DRAFT)
+        coverage = result["mathematics"]["coverage"]
+        self.assertEqual(coverage["source_codepoints"], len(self.doc["text"]))
+        self.assertEqual(coverage["declared_read_codepoints"], len(self.doc["text"]))
+        self.assertEqual(coverage["prerequisites"], 4)
+        self.assertEqual(coverage["prerequisite_statuses"]["reviewed"], 4)
+        self.assertEqual(coverage["reviewed_arguments"], 1)
+        self.assertEqual(result["mathematics"]["mathematical_validity"], "not_certified")
+        self.data["reading_coverage"] = []
+        self.data["coverage"]["n2"]["status"] = "assumed"
+        del self.data["coverage"]["n4"]
+        result = audit_exposition(self.doc, self.data, DRAFT, DRAFT)
+        self.assertEqual(result["mathematics"]["coverage"]["declared_read_codepoints"], 0)
+        self.assertEqual(result["mathematics"]["coverage"]["prerequisite_statuses"],
+                         {"reviewed": 2, "assumed": 1, "gap": 0, "missing": 1})
+
+    def test_paper_patch_requires_a_fresh_mathematical_review(self):
+        patch = {"base_sha256": text_hash(DRAFT), "edits": [
+            {"start": 0, "end": 1, "quote": DRAFT[:1], "replacement": "首先", "reason": "Synthetic local edit"}]}
+        result = audit_exposition(self.doc, self.data, DRAFT, DRAFT, edits=patch)
+        self.assertEqual(result["patched_candidate"], "首先" + DRAFT[1:])
+        self.assertFalse(result["editorial_revision_allowed"])
+        with self.assertRaisesRegex(ValueError, "draft/source"):
+            audit_exposition(self.doc, self.data, DRAFT, DRAFT, review=review(self.doc), edits=patch)
 
     def test_reader_knowledge_changes_explanation_not_mathematics(self):
         task = prepare_stage("exposition", self.doc, self.data, known_nodes=["n1"])
