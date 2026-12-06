@@ -10,6 +10,7 @@ import unicodedata
 from .contracts import Context, Document, Leakage, Provenance, text_hash
 from .features import extract
 from .profiles import supported_surface_features, verified_research_input
+from .segmentation import content_chars
 
 # Conservative protection. Explicit literals cover boundaries regex cannot infer.
 DISPLAY_ENV = re.compile(r'\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|displaymath)\}.*?\\end\{\1\}', re.S)
@@ -36,12 +37,13 @@ SOFT = {
  'citation_leak': r'contentReference\[|oaicite:|turn\d+(?:search|fetch)\d+|cite_start|\[INSERT [^\]]+\]',
 }
 DISPLAY_MATH_LIMIT = 3
+FEEDBACK_LOCATION_LIMIT = 10
 PRESENTATION_PATTERNS = {
  'presumed_reader_question': r'你(?:可能|也许|或许)会问|读者(?:可能|也许|往往|自然)?会问|不禁要问|再问(?:自己|一句)?|you (?:may|might) (?:ask|wonder)|one might ask',
  'staged_why_question': r'(?:为什么|为何)[^。！？?\n]{0,100}[？?]|(?<![A-Za-z])why(?![A-Za-z])[^.!?\n]{0,100}\?',
  'forced_reframing': r'不是[^。！？?\n]{0,100}而是|并非[^。！？?\n]{0,100}而是|(?<![A-Za-z])not(?![A-Za-z])[^.!?\n]{0,100}(?<![A-Za-z])but(?![A-Za-z])',
 }
-RULESET_VERSION = "rewrite-rules/1.0.3"
+RULESET_VERSION = "rewrite-rules/1.1.0"
 REWRITE_RULES = {key: {"pattern": pattern, "severity": "review", "scope": "prose"}
                  for key, pattern in (SOFT | PRESENTATION_PATTERNS).items()}
 
@@ -74,10 +76,32 @@ def statistical_feedback(text, language="zh", genre="math_exposition", reader="u
     if reference_source not in {None, "baike", "web"}:
         raise ValueError("Chinese reference source must be explicitly baike or web")
     identity = text_hash(text)
+    body = HEADING.sub(lambda m: mask(m.group()), prose(text))
+    seen, repeats = {}, []
+    for match in re.finditer(r'[^\r\n]+', body):
+        if not content_chars(match.group()):
+            continue
+        raw_line = text[match.start():match.end()]
+        literal = raw_line.strip()
+        start = match.start() + len(raw_line) - len(raw_line.lstrip())
+        end = start + len(literal)
+        if literal in seen:
+            repeats.append({"start": start, "end": end, "quote": text[start:end],
+                            "first_start": seen[literal][0], "first_end": seen[literal][1]})
+        else:
+            seen[literal] = (start, end)
     result = {"schema": "editorial-feedback/1", "text_sha256": identity,
               "language": language, "genre": genre, "reader": reader, "comparisons": [],
               "reference_source": reference_source,
               "presentation": presentation(text),
+              "review_findings": rewrite_findings(text),
+              "diagnostics": {"prose_content_chars": content_chars(body),
+                              "protected_spans": len(protected_spans(text)),
+                              "repeated_prose_lines": repeats},
+              "capabilities": {"surface": "measured" if language == "zh" else "unavailable",
+                               "linguistic": "local_parser_not_connected",
+                               "semantic_coherence": "content_review_required",
+                               "terminology_consistency": "content_review_required"},
               "quality_score": None,
               "limits": "Operational measurements locate review candidates; do not infer semantic paragraphs, missing conditions or prose quality"}
     if language == "en":
@@ -109,6 +133,52 @@ def statistical_feedback(text, language="zh", genre="math_exposition", reader="u
                 "requires": "Read the located sentences in context; a mismatch is not a defect or an instruction to edit"})
         result["reference_status"] = "explicit_source_descriptive_only"
         result["reference_sha256"] = manifest["inputs"]["results.json"]["sha256"]
+    return result
+
+
+def compact_feedback(feedback):
+    """Keep measurements and bounded locations for model inputs; full receipts stay available."""
+    limit = FEEDBACK_LOCATION_LIMIT
+    result = {k: v for k, v in feedback.items() if k not in {"review_findings", "review_locations"}}
+    result["detail"] = "summary"
+    if "measurement" in feedback:
+        result["measurement"] = {k: feedback["measurement"][k] for k in
+            ("schema_version", "feature_schema_version", "text_sha256", "counts", "features", "segmentation")}
+    repeats = feedback["diagnostics"]["repeated_prose_lines"]
+    result["diagnostics"] = {**feedback["diagnostics"], "repeated_prose_line_count": len(repeats),
+        "repeated_prose_lines": [{k: row[k] for k in ("start", "end", "first_start", "first_end")} for row in repeats[:limit]],
+        "repeat_locations_omitted": max(0, len(repeats) - limit)}
+    layout = feedback["presentation"]
+    result["presentation"] = {k: v for k, v in layout.items() if k not in {"display_math_spans", "findings"}}
+    result["presentation"].update(display_math_spans=layout["display_math_spans"][:limit],
+        display_math_spans_omitted=max(0, len(layout["display_math_spans"]) - limit),
+        finding_counts=dict(Counter(f["id"] for f in layout["findings"])))
+    return result
+
+
+def apply_text_edits(text, patch):
+    """Apply exact edits atomically against one immutable candidate, without normalization."""
+    if (not isinstance(patch, dict) or set(patch) != {"base_sha256", "edits"}
+            or patch["base_sha256"] != text_hash(text)):
+        raise ValueError("Patch is stale or invalid for this candidate")
+    edits = patch["edits"]
+    if not isinstance(edits, list) or not edits:
+        raise ValueError("Patch needs nonempty exact edits")
+    previous_end, previous_start = -1, -1
+    for edit in edits:
+        if not isinstance(edit, dict) or set(edit) != {"start", "end", "quote", "replacement", "reason"}:
+            raise ValueError("Every edit needs start/end/quote/replacement/reason")
+        start, end = edit["start"], edit["end"]
+        if (type(start) is not int or type(end) is not int or not 0 <= start <= end <= len(text)
+                or start < previous_end or start <= previous_start):
+            raise ValueError("Edits must be ordered, distinct and nonoverlapping Unicode spans")
+        if (text[start:end] != edit["quote"] or not isinstance(edit["replacement"], str)
+                or edit["replacement"] == edit["quote"] or not has_content(edit["reason"])):
+            raise ValueError("Edit must quote the exact candidate and explain a real change")
+        previous_start, previous_end = start, end
+    result = text
+    for edit in reversed(edits):
+        result = result[:edit["start"]] + edit["replacement"] + result[edit["end"]:]
     return result
 
 
