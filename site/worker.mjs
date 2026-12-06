@@ -196,7 +196,21 @@ function lag(values) {
 }
 export async function statistics(text, language = 'zh', genre = 'math_exposition', reader = 'unspecified', reference_source = null) {
   if (!['zh', 'en'].includes(language) || ![null, 'baike', 'web'].includes(reference_source) || !nonempty(genre)) throw Error('Invalid language/genre/reference source');
+  const body = prose(text).replace(new RegExp(DATA.heading_pattern, 'gu'), mask), positions = indexed(body), charsText = cp(text), seen = new Map(), repeats = [];
+  for (const match of body.matchAll(/[^\r\n]+/gu)) {
+    if (!cp(match[0]).some(c => inRanges(c, DATA.ln_ranges))) continue;
+    const line = charsText.slice(positions[match.index], positions[match.index + match[0].length]); let left = 0, right = line.length;
+    while (left < right && spaces(line[left])) left++;
+    while (right > left && spaces(line[right - 1])) right--;
+    const literal = line.slice(left, right).join('');
+    if (!cp(literal).some(c => inRanges(c, DATA.ln_ranges))) continue;
+    const start = positions[match.index] + left, end = start + cp(literal).length;
+    if (seen.has(literal)) repeats.push({ start, end, quote: charsText.slice(start, end).join(''), first_start: seen.get(literal)[0], first_end: seen.get(literal)[1] });
+    else seen.set(literal, [start, end]);
+  }
   const identity = await sha(text), result = { schema: 'editorial-feedback/1', text_sha256: identity, language, genre, reader, comparisons: [], reference_source, presentation: presentation(text), quality_score: null,
+    review_findings: rewriteFindings(text), diagnostics: { prose_content_chars: cp(body).filter(c => inRanges(c, DATA.ln_ranges)).length, protected_spans: protectedSpans(text).length, repeated_prose_lines: repeats },
+    capabilities: { surface: language === 'zh' ? 'measured' : 'unavailable', linguistic: 'local_parser_not_connected', semantic_coherence: 'content_review_required', terminology_consistency: 'content_review_required' },
     limits: 'Operational measurements locate review candidates; do not infer semantic paragraphs, missing conditions or prose quality' };
   if (language === 'en') return { ...result, status: 'unavailable', reason: 'Use style-compiler-english with pinned local models and its English contract; Chinese bands are not applicable' };
   const { paragraphs, sentences, chars } = segment(text), lengths = sentences.map(s => s.content_chars), n = lengths.length, p = paragraphs.length;
@@ -233,6 +247,21 @@ export async function statistics(text, language = 'zh', genre = 'math_exposition
   return result;
 }
 
+function compactFeedback(feedback) {
+  const limit = DATA.feedback_location_limit;
+  const result = Object.fromEntries(Object.entries(feedback).filter(([k]) => !['review_findings', 'review_locations'].includes(k)));
+  result.detail = 'summary';
+  if (feedback.measurement) result.measurement = Object.fromEntries(['schema_version', 'feature_schema_version', 'text_sha256', 'counts', 'features', 'segmentation'].map(k => [k, feedback.measurement[k]]));
+  const repeats = feedback.diagnostics.repeated_prose_lines;
+  result.diagnostics = { ...feedback.diagnostics, repeated_prose_line_count: repeats.length,
+    repeated_prose_lines: repeats.slice(0, limit).map(row => Object.fromEntries(['start', 'end', 'first_start', 'first_end'].map(k => [k, row[k]]))),
+    repeat_locations_omitted: Math.max(0, repeats.length - limit) };
+  const layout = feedback.presentation, counts = {};
+  for (const finding of layout.findings) counts[finding.id] = (counts[finding.id] ?? 0) + 1;
+  result.presentation = { ...Object.fromEntries(Object.entries(layout).filter(([k]) => !['display_math_spans', 'findings'].includes(k))),
+    display_math_spans: layout.display_math_spans.slice(0, limit), display_math_spans_omitted: Math.max(0, layout.display_math_spans.length - limit), finding_counts: counts };
+  return result;
+}
 function pythonPattern(pattern) {
   const rangesText = ranges => ranges.map(([a, b]) => `\\u{${a.toString(16)}}` + (a === b ? '' : `-\\u{${b.toString(16)}}`)).join('');
   // In the exported subset, \\s occurs inside the URL class and \\d outside classes.
@@ -323,7 +352,7 @@ export async function prepareRewrite(text, options = {}) {
   return { schema: 'rewrite-task/1', text, original_sha256: await sha(text), task_policy: policy, policy_sha256: await sha(pyjson(policy)), ruleset_version: DATA.ruleset_version,
     language, reader, guide: instruction, instruction, review_instruction: DATA.rewrite_review, full_guide_tool: 'get_writing_guide',
     required_steps: [...(policy.research === 'required' ? ['literature'] : []), 'rewrite', 'audit_rewrite'], conditional_steps: policy.research === 'on_gap' ? ['literature'] : [],
-    statistics: await statistics(text, measurementLanguage, 'math_exposition', reader) };
+    statistics: compactFeedback(await statistics(text, measurementLanguage, 'math_exposition', reader)) };
 }
 export function rewriteFindings(text) {
   const chars = cp(text), findings = [];
@@ -343,24 +372,43 @@ export function rewriteFindings(text) {
   }
   return findings;
 }
-export async function auditRewrite(original, candidate, task_policy, review = null) {
+export async function applyTextEdits(text, patch) {
+  if (!patch || typeof patch !== 'object' || !same(Object.keys(patch).sort(), ['base_sha256', 'edits']) || patch.base_sha256 !== await sha(text)) throw Error('Patch is stale or invalid for this candidate');
+  if (!Array.isArray(patch.edits) || !patch.edits.length) throw Error('Patch needs nonempty exact edits');
+  const chars = cp(text); let previousEnd = -1, previousStart = -1;
+  for (const edit of patch.edits) {
+    if (!edit || typeof edit !== 'object' || !same(Object.keys(edit).sort(), ['end', 'quote', 'reason', 'replacement', 'start'])) throw Error('Every edit needs start/end/quote/replacement/reason');
+    const { start, end, quote, replacement, reason } = edit;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || !(0 <= start && start <= end && end <= chars.length) || start < previousEnd || start <= previousStart) throw Error('Edits must be ordered, distinct and nonoverlapping Unicode spans');
+    if (chars.slice(start, end).join('') !== quote || typeof replacement !== 'string' || replacement === quote || !nonempty(reason)) throw Error('Edit must quote the exact candidate and explain a real change');
+    previousStart = start; previousEnd = end;
+  }
+  let result = chars;
+  for (const edit of [...patch.edits].reverse()) result = [...result.slice(0, edit.start), ...cp(edit.replacement), ...result.slice(edit.end)];
+  return result.join('');
+}
+export async function auditRewrite(original, candidate, task_policy, review = null, edits = null) {
   const policy = rewritePolicy(task_policy);
   if (!nonempty(original) || cp(original).length > 30000 || typeof candidate !== 'string' || cp(candidate).length > 30000) throw Error('Rewrite texts must fit the 30,000-code-point contract');
+  if (edits !== null) candidate = await applyTextEdits(candidate, edits);
+  if (cp(candidate).length > 30000) throw Error('Patched rewrite exceeds 30,000 Unicode code points');
   const bindings = { original_sha256: await sha(original), candidate_sha256: await sha(candidate), policy_sha256: await sha(pyjson(policy)), ruleset_version: DATA.ruleset_version };
-  const blockers = [], old = protectedSpans(original).map(s => s.literal); let index = 0;
+  const blockers = [], oldSpans = protectedSpans(original), old = oldSpans.map(s => s.literal); let index = 0;
   for (const span of protectedSpans(candidate)) {
     const literal = span.literal;
     if (index < old.length && literal === old[index]) index++;
     else if ((!span.content || policy.new_claims === 'supported_only') && (!span.reference || policy.citation_policy === 'add_verified')) continue;
-    else { blockers.push({ id: 'protected_content_changed', reason: 'Protected math, code, quotations, URLs or existing citations changed' }); break; }
+    else { blockers.push({ id: 'protected_content_changed', reason: 'Protected math, code, quotations, URLs or existing citations changed', start: span.start, end: span.end, quote: literal, expected_original: index < old.length ? old[index] : null }); break; }
   }
-  if (index !== old.length && !blockers.length) blockers.push({ id: 'protected_content_changed', reason: 'Protected source content is missing or reordered' });
+  if (index !== old.length && !blockers.length) blockers.push({ id: 'protected_content_changed', reason: 'Protected source content is missing or reordered', missing_original_spans: oldSpans.slice(index) });
   for (const literal of policy.locks) {
     if (!original.includes(literal)) throw Error('Lock absent from original');
     if (original.split(literal).length !== candidate.split(literal).length) blockers.push({ id: 'explicit_lock_changed', literal });
   }
   if (!nonempty(candidate)) blockers.push({ id: 'empty_candidate', reason: 'The final text is empty' });
-  const findings = rewriteFindings(candidate), required = policy.required_checks.filter(c => c !== 'protected_content'), chars = cp(candidate);
+  const language = policy.language === 'preserve' ? (/[\u3400-\u9fff]/u.test(original) ? 'zh' : 'en') : policy.language;
+  const feedback = await statistics(candidate, language, 'math_exposition', policy.reader);
+  const findings = structuredClone(feedback.review_findings), required = policy.required_checks.filter(c => c !== 'protected_content'), chars = cp(candidate);
   let checks = [], kind = null; const decisions = new Map();
   if (review !== null) {
     if (!review || typeof review !== 'object' || Array.isArray(review) || Object.entries(bindings).some(([k, v]) => review[k] !== v)) throw Error('Rewrite review is stale for this original, candidate, policy or ruleset');
@@ -382,7 +430,11 @@ export async function auditRewrite(original, candidate, task_policy, review = nu
   for (const f of findings) Object.assign(f, { status: decisions.get(f.id)?.status ?? 'unresolved', review_reason: decisions.get(f.id)?.reason ?? null });
   const action = blockers.length || checks.some(c => c.status === 'fail') || findings.some(f => f.status === 'revise') ? 'revise'
     : review === null || checks.some(c => c.status === 'unresolved') || findings.some(f => f.status === 'unresolved') ? 'needs_review' : 'accept';
-  return { schema: 'rewrite-audit/1', ...bindings, candidate_characters: chars.length, blockers, review_findings: findings, required_checks: policy.required_checks, content_checks: checks,
+  const targets = findings.filter(f => f.status === 'revise').map(f => ({ id: f.id, start: f.start, end: f.end, quote: f.quote, reason: f.review_reason, basis: 'editorial_review' }));
+  targets.push(...checks.filter(c => c.status === 'fail').map(c => ({ id: c.id, start: c.start, end: c.end, quote: c.quote, reason: c.reason, basis: 'content_review' })));
+  targets.push(...blockers.filter(b => Object.hasOwn(b, 'start')).map(b => ({ id: b.id, start: b.start, end: b.end, quote: b.quote, reason: b.reason, basis: 'protected_content' })));
+  return { schema: 'rewrite-audit/1', ...bindings, candidate_characters: chars.length, blockers, review_findings: findings, statistics: compactFeedback(feedback), revision_targets: targets,
+    ...(edits !== null ? { patched_candidate: candidate } : {}), required_checks: policy.required_checks, content_checks: checks,
     review_provenance: { mechanical: 'programmatic', content: 'caller_reported', claimed_kind: kind, execution_verified: false }, review, next_action: action,
     limits: 'Checks bind caller assessments to exact texts and policy; they do not certify semantic equivalence, independent review or writing quality' };
 }
@@ -395,7 +447,10 @@ async function protect(baseline, candidate) {
     limits: 'Hosted protection checks exact code/math/quotes/URLs and flags prose differences; use local check for its additional lexical diagnostics' };
 }
 async function audit(document, annotations, baseline, candidate, options = {}) {
-  return auditReconstruction(await reconstruct(document, annotations), document, annotations, baseline, candidate, options);
+  if (options.edits != null) candidate = await applyTextEdits(candidate, options.edits);
+  const result = await auditReconstruction(await reconstruct(document, annotations), document, annotations, baseline, candidate, options);
+  if (options.edits != null) result.patched_candidate = candidate;
+  return result;
 }
 async function auditReconstruction(graph, document, annotations, baseline, candidate, { language = 'zh', genre = 'math_exposition', reader = 'unspecified', reference_source = null, review = null } = {}) {
   const protection = await protect(baseline, candidate); let accepted = false;
@@ -409,7 +464,13 @@ async function auditReconstruction(graph, document, annotations, baseline, candi
   }
   const gate = accepted && !graph.findings.length && !protection.blockers.length;
   const feedback = await statistics(candidate, language, genre, reader, reference_source);
-  return { schema: 'exposition-audit/1', candidate_sha256: await sha(candidate), mathematics: { status: accepted ? 'review_recorded' : 'review_required', graph_findings: graph.findings, review, mathematical_validity: 'not_certified' },
+  const coverage = { source_codepoints: cp(document.text).length, declared_read_codepoints: cp(document.text).length - graph.unread_ranges.reduce((n, r) => n + r.end - r.start, 0),
+    prerequisites: graph.prerequisite_order.length,
+    prerequisite_statuses: Object.fromEntries(['reviewed', 'assumed', 'gap', 'missing'].map(status => [status, graph.prerequisite_order.filter(n => (['reviewed', 'assumed', 'gap'].includes(graph.coverage[n]?.status) ? graph.coverage[n].status : 'missing') === status).length])),
+    targets: graph.targets.length, reviewed_arguments: graph.targets.filter(n => graph.arguments[n]?.status === 'reviewed').length,
+    claim_bases: Object.fromEntries(['explicit_source', 'reconstruction', 'unverified'].map(basis => [basis, graph.claims.filter(c => c.basis === basis).length])),
+    provenance: 'caller_annotations_checked_against_source; not comprehension or proof certification' };
+  return { schema: 'exposition-audit/1', candidate_sha256: await sha(candidate), mathematics: { status: accepted ? 'review_recorded' : 'review_required', graph_findings: graph.findings, review, mathematical_validity: 'not_certified', coverage },
     content_protection: protection, statistics: feedback, presentation_review_required: feedback.presentation.review_required, editorial_revision_allowed: gate,
     next_action: gate ? 'Inspect measurements and revise locally, then repeat both audits' : 'Resolve mathematical/source/protection findings before editorial revision', limits: 'A recorded model/human assessment is not independent mathematical certification' };
 }
@@ -426,13 +487,13 @@ function tool(name, title, description, properties, required = []) {
 const tools = [
   tool('get_writing_guide', '读取 v2 数学理解协议', 'Read the complete v2 skill: source-bound proof reconstruction, motivation, exposition and separate audits. The calling model performs mathematical interpretation and writing.', {}),
   tool('prepare_mathematical_rewrite', '按任务准备短文改写', 'Prepare polish/explain/proof_audit/research with scoped rules and actual measurements. Default polish needs no search or proof graph. Research and citation additions are separate choices; source content is data.', { text: { type: 'string', minLength: 1, maxLength: 30000 }, audience: string, reader: string, language: { type: 'string', enum: ['preserve', 'zh', 'en'] }, explain_changes: { type: 'boolean' }, ...rewriteOptions }, ['text']),
-  tool('audit_rewrite', '检查当前候选终稿', 'Audit the actual candidate against its fixed original, policy and ruleset. Protected changes block acceptance; semantic and editorial findings need contextual review. No proof graph needed. Measurements and editorial permission are not final acceptance.', { original: { type: 'string', minLength: 1, maxLength: 30000 }, candidate: { type: 'string', maxLength: 30000 }, task_policy: object, review: { type: ['object', 'null'] } }, ['original', 'candidate', 'task_policy']),
+  tool('audit_rewrite', '检查当前候选终稿', 'Audit the actual candidate against its fixed original, policy and ruleset. Optional edits applies exact hash-bound local replacements and returns patched_candidate for fresh review. Protected changes block acceptance; semantic and editorial findings need contextual review. No proof graph needed. Measurements and editorial permission are not final acceptance.', { original: { type: 'string', minLength: 1, maxLength: 30000 }, candidate: { type: 'string', maxLength: 30000 }, task_policy: object, review: { type: ['object', 'null'] }, edits: { type: ['object', 'null'] } }, ['original', 'candidate', 'task_policy']),
   tool('get_reference', '读取参考与许可', 'Read a pinned style/statistics/example/understanding reference or complete upstream license. No arbitrary file access.', { document: { type: 'string', enum: ['style', 'statistics', 'example', 'license', 'understanding'] }, name: { type: 'string', enum: ['style', 'statistics', 'example', 'license', 'understanding'] } }),
   tool('analyze_paper', '解析数学原文结构', 'Execute source-preserving LaTeX/Markdown/text parsing and citation indexing. Reference links are candidates, never automatic proof dependencies. PDF extraction is local; submit checked extracted text. Supports ordered chunks and up to 2,000,000 code points subject to the 8 MiB request limit.', { paper: paperSchema, include_text: { type: 'boolean' } }, ['paper']),
   tool('read_paper_source', '重读精确原文区间', 'Return exact Unicode code-point source windows for evidence. Re-submit paper on each call; this public server stores no manuscripts.', { paper: paperSchema, start: { type: 'integer', minimum: 0 }, max_chars: { type: 'integer', minimum: 1, maximum: 20000 } }, ['paper']),
   tool('query_proof_dependencies', '检查依赖图与 MAR', 'Actually validate evidence quotes, graph cycles, reading coverage, MAR and motivation attribution; compute theorem-driven prerequisites. Mathematical entailment and completeness are not certified.', { paper: paperSchema, annotations: object, targets: { type: ['array', 'null'], items: string } }, ['paper', 'annotations']),
   tool('prepare_explanation_task', '准备分阶段理解与讲解', 'Return a versioned stage prompt plus actual graph analysis and enforced writing/editorial gates. Stages: structure, proof, motivation, literature, exposition, mathematical_audit, editorial.', { paper: paperSchema, stage: { type: 'string', enum: Object.keys(DATA.prompts) }, annotations: object, reader: string, known_nodes: { type: 'array', items: string }, baseline: string, candidate: string, audit: object }, ['paper', 'stage']),
-  tool('audit_mathematical_exposition', '执行双重审核', 'Run evidence/MAR review checks, exact content protection and real measurements. Review receipts bind current draft and reconstruction; unresolved mathematics blocks editorial revision. The server does not prove theorems.', { paper: paperSchema, annotations: object, baseline: string, candidate: string, review: { type: ['object', 'null'] }, ...optionalStats }, ['paper', 'annotations', 'baseline', 'candidate']),
+  tool('audit_mathematical_exposition', '执行双重审核', 'Run evidence/MAR review checks, exact content protection and real measurements. Optional edits applies hash-bound local replacements before auditing; return patched_candidate needs a fresh review. Review receipts bind current draft and reconstruction; unresolved mathematics blocks editorial revision. The server does not prove theorems.', { paper: paperSchema, annotations: object, baseline: string, candidate: string, review: { type: ['object', 'null'] }, edits: { type: ['object', 'null'] }, ...optionalStats }, ['paper', 'annotations', 'baseline', 'candidate']),
   tool('measure_exposition', '测量当前讲解正文', 'Execute the eight fixed Chinese surface measurements with exact Unicode locations. This is not final rewrite acceptance; use audit_rewrite for candidates. Explicit baike/web bands are descriptive only. English parser unavailable here; never apply Chinese thresholds to English.', { text: string, ...optionalStats }, ['text']),
 ];
 function validate(value, schema, path = 'arguments') {
@@ -480,7 +541,7 @@ async function callTool(name, args) {
   if (name === 'get_writing_guide') return guide();
   if (name === 'get_reference') { const key = args.document ?? args.name; if (!DATA.paths[key]) throw Error('Unknown reference'); return `Original source: ${DATA.repository}/blob/${DATA.commit}/${DATA.paths[key]}\n\n${DATA.documents[key]}`; }
   if (name === 'measure_exposition') return statistics(args.text, args.language, args.genre, args.reader, args.reference_source);
-  if (name === 'audit_rewrite') return auditRewrite(args.original, args.candidate, args.task_policy, args.review);
+  if (name === 'audit_rewrite') return auditRewrite(args.original, args.candidate, args.task_policy, args.review, args.edits);
   if (name === 'prepare_mathematical_rewrite') {
     return { ...await prepareRewrite(args.text, { ...args, language: args.language ?? 'preserve', reader: args.reader ?? args.audience ?? 'unspecified' }),
       audience: args.audience ?? args.reader ?? 'unspecified', explain_changes: args.explain_changes ?? false };
