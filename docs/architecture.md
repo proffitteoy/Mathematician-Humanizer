@@ -71,6 +71,22 @@ Python 工具安装使用 `python -m pip install -e .`；需要 PDF 与 MCP 时�
 
 `kind=model_self_review|independent_reviewer|human` 是调用方声明；`review_provenance` 明确标记内容判断为 caller_reported、execution_verified=false。程序仅核对绑定、位置和结构，不证明模型真正检索、语义保留或审查独立性。`measure_exposition`、旧 `check` 和 `editorial_revision_allowed` 不能替代最终候选审核。
 
+短文和论文的审核工具另接收可选 `edits`，用于在当前 candidate 上应用精确补丁：
+
+```json
+{"base_sha256":"当前候选的 SHA-256","edits":[{"start":0,"end":2,"quote":"结论","replacement":"结果","reason":"此处统一术语"}]}
+```
+
+所有位置针对应用前的同一候选，以 Unicode 码点计算，支持插入（start=end 且 quote 为空）、替换和删除。哈希、逐字 quote、升序和不重叠要求同时校验；任何失败均不应用部分修改。未改区间不归一化、不重新生成。回执增加 `patched_candidate`；审核及统计绑定补丁后的正文，旧 review 不得沿用。补丁应用不授予公式或引用修改权限，内容保护仍对照最初 original / baseline 执行。短文补丁后仍需满足 30,000 码点上限。
+
+`audit_rewrite.statistics` 由 `style_compiler.editorial.statistical_feedback` 对当前候选实际计算，`revision_targets` 汇总已判定需修改的表达、内容和有确定位置的保护问题。统计异常或最短/最长句位置不自动成为修改指令；缺失保护片段提供原文跨度，不猜测应插回的候选位置。
+
+短文准备和审核的 statistics 标记 `detail=summary`：保留八项实际特征、计数、仪器身份与当前文本哈希，移除原始句段表和重复的规则命中。重复正文行保留总数和最多 10 项位置样例，公式位置同样最多 10 项，省略数量明确报告；版式问题保留按类型的实际计数。summary 不截断 audit 顶层的 review_findings 或必需决定，审核仍覆盖全部当前问题。需要完整位置与原文片段时，本地调用 statistical_feedback / analyze，Worker 调用 measure_exposition；独立完整测量的合同保持不变。
+
+表达反馈的 `diagnostics` 单列正文内容字符、保护跨度和包含正文的逐字重复物理行及位置；引文、代码或标题独占的行不参与重复检查，不同公式的行不混同。`capabilities` 明确八项表层量可用，71 项本地语言学观测尚未接入该反馈入口，语义衔接和术语一致性需要内容复核。固定统计仍覆盖原始输入；新增诊断不改变其分母、参考区间或研究指纹。
+
+论文审核的 `mathematics.coverage` 独立统计源文总量和已声明阅读量、前置节点 reviewed/assumed/gap/missing、目标论证记录及断言依据。它们来自模型/人工标注，经程序核对锚点和结构；计数完整不证明理解、依赖完整或数学正确。两类反馈各有职责，不合成总分。
+
 ### 可控宿主交付
 
 宿主可直接调用已有 workflow 模块中的循环：
@@ -87,7 +103,7 @@ else:
     report_pending_review(result)
 ```
 
-宿主提供两个实际模型适配函数：generate_candidate 接收任务（含固定 text、task_policy、previous_candidate、feedback、attempt），返回正文字符串；review_candidate 接收 original、candidate、task_policy、audit 与 instruction，返回上述 review 字典。每次调用传入副本，模型不能通过改参数替换原始基线。宿主可将实际发出的这次 reviewer 请求绑定到当前哈希，并按逐字 quote 计算唯一的区间，无需让模型计算哈希或数 Unicode 字符；不得将旧调用回执重新绑定。audit 同时给出 candidate_characters，供整篇检查使用。初稿加最多两次定向修订；每次重算当前检查，异常或预算耗尽只返回待核结果，不含可交付 text。通过后 text 与被验收候选逐字相同。
+宿主提供两个实际模型适配函数：generate_candidate 首次接收 response_format=text 并返回正文字符串，不含 revision_instruction；修订时接收 response_format=exact_edits、base_sha256、previous_candidate、feedback、revision_instruction 和固定原文，只返回上述补丁字典，不再返回全文。review_candidate 接收 original、candidate、task_policy、audit 与 instruction，返回 review 字典。每次调用传入副本，模型不能通过改参数替换原始基线。宿主可将实际发出的这次 reviewer 请求绑定到当前哈希，并按逐字 quote 计算唯一的区间，无需让模型计算哈希或数 Unicode 字符；不得将旧调用回执重新绑定。audit 同时给出 candidate_characters，供整篇检查使用。初稿加最多两次局部补丁修订；needs_review 立即返回待核结果，不为未决审核重写文章。异常或预算耗尽也不返回可交付 text。通过后 text 与被验收候选逐字相同。已有全文修订适配函数需按新合同更新，示例见 examples/evaluate_rewrites.py。
 
 该保证限于宿主通过此循环并只显示 accepted.text 的路径；适配函数也应避免向用户流式展示未审核稿。普通 MCP 不能强制客户端调用审核、隐藏中间文字或阻止模型自行结束。循环不自动连接任何模型、检索服务或付费 API。
 

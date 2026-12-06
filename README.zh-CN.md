@@ -22,6 +22,8 @@
 
 润色句子或段落时可直接说“只润色，保留公式与引用，不新增事实”。当前源码的 `prepare_mathematical_rewrite` 默认选择 `polish`，不要求检索或证明图；`audit_rewrite` 检查实际候选稿。检索与增加引用分别设置，完整规则通过 `get_writing_guide` 按需读取。新增接口尚未在本次工作中部署，线上可用工具以服务状态为准。
 
+修订支持候选哈希绑定的精确局部补丁，保留未改文字，并重新审核修改后的稿件。反馈分别报告表达测量和数学材料覆盖情况；八项统计、重复正文行及覆盖计数都不能替代内容判断。补丁参数与宿主用法见[运行协议](docs/architecture.md#短文任务与最终候选)。
+
 已有插件继续使用原连接。首次连接由 Sites 完成 OAuth 身份验证；使用 `get_writing_guide` 可查看完整规则。当前聊天若仍显示旧的三个入口，重新打开聊天或扫描工具。站点的实际版本与来源提交见[服务状态](https://mathematician-humanizer.proffitteoy.chatgpt.site/health)。
 
 也可让支持本地 skill 的助手读取 [SKILL.md](SKILL.md)，安装后通过 `$mathematician-humanizer` 调用。完整安装步骤见[本地 skill 安装](docs/architecture.md#本地-skill-安装)。

@@ -1,4 +1,4 @@
 interface:
   display_name: "Mathematician Humanizer v2"
-  short_description: "按请求润色、解释、核查证明或研究文献，保留数学含义并复核候选稿"
+  short_description: "按请求处理数学文本，以精确局部修订保留含义，分别核对数学内容与表达"
   default_prompt: "用 $mathematician-humanizer 处理给定数学文本。先按请求选择润色、解释、证明核查或文献研究，分别确定检索和引用需求。普通润色保留原意与已有引用，不新增事实或强加研究流程；需要论文论证重建时再使用分阶段协议。检查当前候选的内容与表达，默认只交付正文。"
