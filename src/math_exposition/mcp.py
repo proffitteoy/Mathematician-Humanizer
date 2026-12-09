@@ -14,7 +14,7 @@ def build_server(resources):
     from mcp.server.fastmcp import FastMCP
 
     class RewriteServer(FastMCP):
-        strict_tools = frozenset({"prepare_mathematical_rewrite", "audit_rewrite"})
+        strict_tools = frozenset({"prepare_mathematical_rewrite", "audit_rewrite", "prepare_explanation_task"})
 
         async def list_tools(self):
             tools = await super().list_tools()
@@ -32,7 +32,7 @@ def build_server(resources):
             return await super().call_tool(name, arguments)
 
     resources = Path(resources)
-    server = RewriteServer("Mathematician Humanizer v2", host="127.0.0.1", port=8765)
+    server = RewriteServer("Mathematician Humanizer v2", instructions=CONTROLLER, host="127.0.0.1", port=8765)
     documents, uploads = {}, {}
     max_chars = 2_000_000
 
@@ -61,7 +61,7 @@ def build_server(resources):
 
     @server.tool()
     def get_writing_guide() -> dict:
-        """Read the skill and the staged mathematical understanding controller."""
+        """Read the unified mathematical task skill and its evidence-bound controller."""
         return {"skill": (resources / "SKILL.md").read_text(encoding="utf-8"),
                 "controller": CONTROLLER, "prompt_version": PROMPT_VERSION}
 
@@ -124,14 +124,17 @@ def build_server(resources):
         return reconstruct(source(document_id), annotations_with_sources(annotations), targets)
 
     @server.tool()
-    def prepare_explanation_task(stage: str, document_id: str, annotations: dict | None = None,
+    def prepare_explanation_task(stage: str = "auto", document_id: str | None = None, annotations: dict | None = None,
                                  reader: str = "unspecified", known_nodes: list[str] | None = None,
                                  baseline: str | None = None, candidate: str | None = None,
-                                 audit: dict | None = None) -> dict:
-        """Return a versioned stage prompt with computed dependencies and enforced writing/audit gates."""
-        result = prepare_stage(stage, source(document_id), annotations_with_sources(annotations) if annotations else None,
-                               reader, known_nodes, baseline, candidate, audit, resources / "research")
-        if stage in {"exposition", "editorial"}:
+                                 audit: dict | None = None, request: str | None = None,
+                                 learner_state: list[dict] | None = None, needs: list[dict] | None = None) -> dict:
+        """Prepare one mathematical task action. Auto follows dependency-ordered needs; no needs starts planning. A request can start without a paper. Learner records require evidence and dates. Final paper stages retain proof/audit gates."""
+        result = prepare_stage(stage, source(document_id) if document_id is not None else None,
+                               annotations_with_sources(annotations) if annotations is not None else None,
+                               reader, known_nodes, baseline, candidate, audit, resources / "research",
+                               request, learner_state, needs)
+        if result["stage"] in {"exposition", "editorial"}:
             result["writing_guide"] = (resources / "SKILL.md").read_text(encoding="utf-8")
         return result
 

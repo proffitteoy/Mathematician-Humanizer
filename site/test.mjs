@@ -33,14 +33,14 @@ test('v2 discovery and every supported initialization protocol', async () => {
   const discovered = await rpc('server/discover'); assert.deepEqual(discovered.body.result.supportedVersions, ['2026-07-28']);
   for (const protocolVersion of ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28']) {
     const { body } = await rpc('initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'test' } });
-    assert.equal(body.result.serverInfo.version, '2.0.2'); assert.equal(body.result.protocolVersion, protocolVersion);
+    assert.equal(body.result.serverInfo.version, '2.1.0'); assert.equal(body.result.protocolVersion, protocolVersion);
   }
   const list = await rpc('tools/list'); assert.equal(list.body.result.tools.length, 10);
   for (const tool of list.body.result.tools) { assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.annotations.readOnlyHint, true); }
 });
 
 test('full v2 skill, all 26 rules and upstream license remain available', async () => {
-  const guide = await call('get_writing_guide'); assert.match(guide, /Skill version: 2\.0\.2/);
+  const guide = await call('get_writing_guide'); assert.match(guide, /Skill version: 2\.1\.0/);
   const original = guide.slice(guide.indexOf('\n\n') + 2);
   assert.equal(createHash('sha256').update(original).digest('hex'), manifest.sha256['SKILL.md']);
   assert.equal((original.match(/^### \d+\./gm) ?? []).length, 26);
@@ -61,7 +61,36 @@ test('source-bound graph, prerequisites and canonical reconstruction hash match 
   assert.deepEqual(await reconstruct(doc, example.annotations), example.graph);
   const task = await call('prepare_explanation_task', { paper: example.paper, stage: 'exposition', annotations: example.annotations, known_nodes: ['n1'] });
   assert.deepEqual(task.explanation_order, ['n2', 'n4', 'n6']); assert.ok(task.reconstruction.prerequisite_order.includes('n1'));
-  assert.equal(task.prompt_version, '2.0.2'); assert.ok(task.writing_guide.includes('### 26.'));
+  assert.equal(task.prompt_version, '2.1.0'); assert.ok(task.writing_guide.includes('### 26.'));
+});
+
+test('one mathematical task routes by current needs and matches Python without a paper', async () => {
+  for (const fixture of fixtures.tasks) assert.deepEqual(await call('prepare_explanation_task', fixture.arguments), fixture.expected);
+  const request = '论文、证明和润色这些词不决定当前动作。';
+  const needs = [{ kind: 'verification', reason: '先核查算例' }, { kind: 'source', reason: '再查推广' }];
+  assert.equal((await call('prepare_explanation_task', { request, needs })).stage, 'verify');
+  assert.equal((await call('prepare_explanation_task', { request, needs: [...needs].reverse() })).stage, 'literature');
+  assert.equal((await call('prepare_explanation_task', { request, needs, stage: 'derive' })).stage, 'derive');
+});
+
+test('dated learner knowledge and working explanations cannot bypass source and final gates', async () => {
+  const learner = { concept: '商空间', status: 'encountered', evidence: '本次见过定义', observed_at: '2026-12-09' };
+  for (const args of [{}, { request: '\u200b' }, { request: '目标', annotations: {} }, { request: '目标', known_nodes: ['n1'] },
+    { request: '目标', learner_state: [{ ...learner, evidence: '' }] }, { request: '目标', learner_state: [{ ...learner, observed_at: '2026-02-30' }] },
+    { request: '目标', learner_state: [{ ...learner, observed_at: '20261209' }] }, { request: '目标', learner_state: [{ ...learner, observed_at: '0000-01-01' }] },
+    ...['structure', 'proof', 'motivation', 'exposition', 'mathematical_audit', 'editorial'].map(stage => ({ request: '目标', stage }))]) {
+    const { body } = await rpc('tools/call', { name: 'prepare_explanation_task', arguments: args });
+    assert.equal(body.result.isError, true, JSON.stringify(args));
+  }
+  const annotations = structuredClone(example.annotations); annotations.coverage.n4.status = 'gap';
+  const task = await call('prepare_explanation_task', { paper: example.paper, stage: 'teach', annotations, learner_state: [{ ...learner, status: 'independent' }] });
+  assert.ok(task.reconstruction.findings.length); assert.ok(task.explanation_order.includes('n4'));
+  assert.match(task.output_scope, /not final manuscript/); assert.equal(task.presentation_policy, undefined);
+  const { body } = await rpc('tools/call', { name: 'prepare_explanation_task', arguments: { paper: example.paper, stage: 'exposition', annotations } });
+  assert.equal(body.result.isError, true);
+  annotations.edges[0].evidence[0].quote = '虚构引文';
+  const bad = await rpc('tools/call', { name: 'prepare_explanation_task', arguments: { paper: example.paper, stage: 'teach', annotations } });
+  assert.equal(bad.body.result.isError, true);
 });
 
 test('long ordered chunks and exact source windows exceed old 30,000-character cap', async () => {

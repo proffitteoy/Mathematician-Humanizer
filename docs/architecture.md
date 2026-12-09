@@ -45,11 +45,41 @@ Python 工具安装使用 `python -m pip install -e .`；需要 PDF 与 MCP 时�
 | `upload_paper_chunk` | 分块索引、总数与 upload_id，精确拼接 | 使用 paper.chunks；公网不保留上传状态 |
 | `read_paper_source` | `document_id`、`start`、`max_chars` | 每次携带 paper，再指定窗口 |
 | `query_proof_dependencies` | 文档 ID、annotations、可选 targets | paper、annotations、可选 targets |
-| `prepare_explanation_task` | 文档 ID、stage、相应材料 | paper、stage、相应材料 |
+| `prepare_explanation_task` | request 可无原文启动；文档 ID 按阶段提供；auto、needs、learner_state 或显式 stage | 同一任务合同；涉及原文时携带 paper |
 | `audit_mathematical_exposition` | 源文档、标注、baseline、candidate、可选 review | 同类材料；每次携带 paper |
 | `measure_exposition` | 由 analyze / audit 等接口返回测量 | 独立接收 text 与语言、体裁、读者、参考来源 |
 
 当前源码的两种 MCP 各有十个工具：本地含上传接口，Worker 含独立测量接口。新增候选接口尚未在本次修改中部署；线上能力以 `/health` 为准。原文位置为 Unicode 码点半开区间；分块不能丢失、插入或归一化字符，不能将文档 ID 当作公网持久存储。
+
+### 统一数学任务与动作路由
+
+同一个数学目标按当前缺口选择和重入动作。现有 `prepare_explanation_task` 的 stage 默认 auto；请求没有原文时提供 request，有原文时本地用 document_id、公网用 paper。已有显式 stage 和原文参数保持兼容。
+
+```json
+{
+  "request": "从一个可手算例子理解商空间，并逐步重建关键推导",
+  "learner_state": [{
+    "concept": "商空间",
+    "status": "encountered",
+    "evidence": "本次说见过定义，尚未确认能独立运用",
+    "observed_at": "2026-12-09"
+  }],
+  "needs": [{"kind": "background", "reason": "先算清等价类里哪些对象被识别"}]
+}
+```
+
+这次返回 stage=example、当前 request、知识记录和 routing。needs 按调用方确认的数学依赖排序，auto 取第一项：background→example、source→literature、derivation→derive、verification→verify、explanation→teach、expression→rewrite。没有 needs 时先 plan；显式 stage 优先。工具不从关键词识别意图，不把动作准备当成缺口已经解决。完成一步后调用方根据真实产物与反馈更新 needs。
+
+learner_state 的每项只含 concept/status/evidence/observed_at，状态为 unknown/encountered/understood/independent，日期必须是有效 YYYY-MM-DD；每项需要具体依据。它与 known_nodes、reading_coverage 和证明 coverage 分别保存，不由笔记存在、读过论文或审核通过推断掌握。全部状态随调用携带，服务不加载私有仓库、不持久化个人记忆、不自动更新博客或笔记。
+
+plan/example/derive/verify/teach/rewrite 以及无原文的 literature 返回 output_scope，明确为进行中的工作。带 annotations 时局部动作仍执行真实证据检查并保留全部图 findings；teach 不要求全局 findings 清空，不发最终成稿通过回执。exposition/editorial 保持原有门槛，最终交付不能用局部任务代替审核。rewrite 返回指向 prepare_mathematical_rewrite 的 handoff，具体文本权限与候选检查继续由已有工具负责。
+
+CLI 使用相同入口，原文路径可省略；needs 和 learner_state 从显式 JSON 文件读取：
+
+```sh
+style-compiler prepare-explanation auto --request "从可算例子理解商空间"
+style-compiler prepare-explanation auto --request "继续同一个数学目标" --needs needs.json --learner-state learner.json
+```
 
 ### 短文任务与最终候选
 
@@ -109,7 +139,7 @@ else:
 
 ### 托管 MCP
 
-[README 的 MCP 连接入口](../README.md#公网-mcp)提供显式选择的远程用法。Sites 站点分发 v2（2.0.2）Worker；实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
+[README 的 MCP 连接入口](../README.md#公网-mcp)提供显式选择的远程用法。当前源码为 2.1.0，新增路由尚未部署；Sites 站点的实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
 
 托管服务保留固定 Git 来源和全部许可。实际工具列表与 source_commit 由 `/health` 返回，仓库变更不会自动部署。Sites 为 `/mcp` 做 OAuth 身份验证，现有个人插件复用原连接；匿名直连返回带资源发现地址的 401。早期 0.2.1 的 No Auth 说明已由实际连接结果取代，不改变站点公开访问范围。
 
@@ -167,7 +197,7 @@ node --test site/test.mjs
 |---|---|
 | `math_reader/document.py` | 原文身份、数学环境/标题、编号引用候选、可选 PDF 页码 |
 | `math_reader/graph.py` | 精确证据、DAG、必要闭包、阅读覆盖、MAR 与归属检查 |
-| `math_exposition/prompts.py` | 总控与七个可独立调用的阶段 Prompt，显式版本 |
+| `math_exposition/prompts.py` | 统一总控、缺口到动作的映射、知识状态与原文阶段 Prompt，显式版本 |
 | `math_exposition/workflow.py` | 任务门槛、数学审查回执及数学/统计/保护审核编排 |
 | `math_exposition/mcp.py` | 本地 MCP 传输、内存原文与分块接口 |
 | `segmentation.py`、`features.py` | 原始码点跨度、8 项字级/句段测量与缺失原因 |

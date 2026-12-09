@@ -13,12 +13,12 @@
 <body>
   <header><div class="brand"><span class="mark" aria-hidden="true">∑</span>Mathematician Humanizer</div><a href="https://github.com/proffitteoy/Mathematician-Humanizer" target="_blank" rel="noopener noreferrer">GitHub ↗</a></header>
   <main>
-    <div class="intro"><div><span class="tag"><span class="dot"></span>MCP · STREAMABLE HTTP</span><h1>从证明结构理解数学</h1><p class="muted">从主要定理反向追踪必要背景，解释关键引理解决的障碍，再组织连贯讲解。正文直接展开数学关系，优先使用行内公式；独立公式默认全文最多三块。</p></div><div class="version">v2 · __VERSION__<br>证明依赖 · 数学动机 · 双重审核</div></div>
+    <div class="intro"><div><span class="tag"><span class="dot"></span>MCP · STREAMABLE HTTP</span><h1>从算例走向数学理解</h1><p class="muted">结合已有知识，从可手算的例子逐步进入概念、推导和论文。围绕当前问题查资料、核对条件与反例，按反馈继续讲解；最终成稿保留原文证据与审核。</p></div><div class="version">v2 · __VERSION__<br>算例 · 数学动机 · 证据与审核</div></div>
     <div class="grid">
       <section class="panel" aria-labelledby="connect-title"><div class="panel-head"><h2 id="connect-title">连接到 GPT</h2><span class="pill">公开站点 · 插件连接</span></div><div class="body">
         <div class="label">MCP 服务器地址</div><div id="endpoint" class="endpoint"></div>
         <div class="actions"><button class="primary" id="copy-url" type="button">复制 MCP 地址</button><span id="url-status" class="status" role="status"></span></div>
-        <ol class="small"><li>在个人或 Created by you 插件列表中启用 <strong>Mathematician Humanizer v2</strong>。已有连接继续使用原插件；其他 Streamable HTTP 客户端通过 OAuth 自动发现完成登录。</li><li>提交待处理文本，说明需要润色、解释、证明核查还是文献研究，并给出读者背景。</li><li>短文先用 <code>prepare_mathematical_rewrite</code> 取得本次约束，再用 <code>audit_rewrite</code> 检查候选。论文需要论证重建时，使用解析与分阶段工具。</li></ol>
+        <ol class="small"><li>在个人或 Created by you 插件列表中启用 <strong>Mathematician Humanizer v2</strong>。已有连接继续使用原插件；其他 Streamable HTTP 客户端通过 OAuth 自动发现完成登录。</li><li>给出当前数学问题、相关材料和已有背景，可以从一个问题开始，也可以附上论文或需要修改的文字。</li><li>助手按当前缺口选择算例、推导、资料核查和讲解，完成一步后继续同一目标。已有文本的润色继续保留原意、公式与引用。</li></ol>
         <button class="secondary" id="copy-prompt" type="button">复制调用示例</button> <span id="prompt-status" class="status" role="status"></span>
         <div class="actions"><button class="secondary" id="check-service" type="button">检查发布版本</button><span id="check-status" class="status" role="status"></span></div>
         <p class="note">站点网页公开；MCP 连接由 Sites 验证身份，无需另配模型 API 密钥。改写由当前 GPT 完成；服务器实际解析、检查证据并测量当前稿，不保存论文，不在后台生成文章。每次论文调用携带同一原文或有序分块；单篇最多 2,000,000 码点，请求最多 8 MiB。PDF 先本地提取并核对公式。ChatGPT 中自定义 MCP 入口的名称与可用性取决于账号及工作区设置。</p>
@@ -27,7 +27,7 @@
         <div class="tool"><code>prepare_mathematical_rewrite / audit_rewrite</code><h3>准备任务与检查候选</h3><p>分别确定任务、检索与引用要求；普通润色无需证明图或检索。按实际候选检查内容保护和待复核表达，支持有理由保留数学对比与真实问题。</p></div>
         <div class="tool"><code>get_writing_guide</code><h3>读取完整规则</h3><p>返回完整 v2 SKILL.md，包含数学理解流程、论证习惯、26 项规则和证据要求。</p></div>
         <div class="tool"><code>get_reference</code><h3>查阅参考材料</h3><p>按需读取博客风格卡、统计参考、完整改写示例或 MIT 许可。</p></div>
-<div class="tool"><code>analyze_paper / read_paper_source</code><h3>解析与重读原文</h3><p>保留公式、编号、引用候选和 Unicode 位置，按准确区间重读证据。</p></div><div class="tool"><code>query_proof_dependencies</code><h3>重建证明依赖</h3><p>检查引文、环路、阅读缺口和 MAR，追踪主定理真正需要的前置知识。</p></div><div class="tool"><code>prepare_explanation_task</code><h3>分阶段理解与讲解</h3><p>按阶段重建证明依赖和方法动机，再以连贯陈述组织讲解，避免预设读者问答与空泛否定转折。</p></div><div class="tool"><code>audit_mathematical_exposition / measure_exposition</code><h3>数学与统计分别审核</h3><p>核对绑定当前正文与证明图的审查回执，实际测量八项表层量，并报告独立公式计数、位置和需复核的句型。</p></div>
+<div class="tool"><code>analyze_paper / read_paper_source</code><h3>解析与重读原文</h3><p>保留公式、编号、引用候选和 Unicode 位置，按准确区间重读证据。</p></div><div class="tool"><code>query_proof_dependencies</code><h3>重建证明依赖</h3><p>检查引文、环路、阅读缺口和 MAR，追踪主定理真正需要的前置知识。</p></div><div class="tool"><code>prepare_explanation_task</code><h3>围绕当前缺口推进数学任务</h3><p>从问题或论文启动，结合有依据和日期的知识背景，准备算例、推导、检索、验证和局部讲解。最终成稿继续核对证明与来源。</p></div><div class="tool"><code>audit_mathematical_exposition / measure_exposition</code><h3>数学与统计分别审核</h3><p>核对绑定当前正文与证明图的审查回执，实际测量八项表层量，并报告独立公式计数、位置和需复核的句型。</p></div>
       </section>
     </div>
     <section class="example" aria-labelledby="example-title"><h2 id="example-title">一个改写示例</h2><div class="comparison"><article><div class="label">原稿</div><p>最小二乘不仅是寻找答案的工具，更是理解唯一性的窗口。拟合向量唯一，但系数的唯一性需要满列秩。这一点至关重要。</p></article><article><div class="label">终稿</div><p>最小二乘的拟合向量由正交投影唯一确定。恢复系数时，沿矩阵的核移动不会改变拟合结果；核为零时，系数也唯一。满列秩正好排除了这部分自由度。</p></article></div></section>
@@ -37,7 +37,7 @@
   <footer><span>Mathematician Humanizer v2 · 数学理解与讲解</span><a href="https://github.com/proffitteoy/Mathematician-Humanizer/blob/__SOURCE_SHA__/SKILL.md" target="_blank" rel="noopener noreferrer">查看 skill 原文 ↗</a></footer>
   <script>
     const endpoint = window.location.origin + '/mcp';
-    const prompt = "请使用 Mathematician Humanizer v2 处理给定数学文本，先按请求选择润色、解释、证明核查或研究。润色时用 prepare_mathematical_rewrite 固定原文与要求，不新增事实或引用，不强加检索和证明图；用 audit_rewrite 检查实际候选，默认只交付正文。需要论文论证重建时再使用分阶段工具；明确要求查文献时实际检索与读取正文。工具不认证证明或审查独立性。";
+    const prompt = "请使用 Mathematician Humanizer v2，围绕当前数学问题从一个可手算的最小例子开始。结合相关笔记和本次反馈判断需要补的背景，逐步引入定义，独立推导关键步骤并核对假设、边界和反例。资料不足时实际检索与读取原始来源；先讲清当前关键点，再继续同一目标。推不出时明确已确认、未确认和具体卡点。最终成稿保留原文证据与审核，已有文本的润色保留含义、公式和引用。";
     document.getElementById('endpoint').textContent = endpoint;
     document.getElementById('prompt-example').textContent = prompt;
     async function copy(value, status) { try { await navigator.clipboard.writeText(value); status.textContent = '已复制'; } catch { status.textContent = '请选中文字后复制'; } }
