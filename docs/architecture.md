@@ -49,7 +49,7 @@ Python 工具安装使用 `python -m pip install -e .`；需要 PDF 与 MCP 时�
 | `audit_mathematical_exposition` | 源文档、标注、baseline、candidate、可选 review | 同类材料；每次携带 paper |
 | `measure_exposition` | 由 analyze / audit 等接口返回测量 | 独立接收 text 与语言、体裁、读者、参考来源 |
 
-当前源码的两种 MCP 各有十个工具：本地含上传接口，Worker 含独立测量接口。新增候选接口尚未在本次修改中部署；线上能力以 `/health` 为准。原文位置为 Unicode 码点半开区间；分块不能丢失、插入或归一化字符，不能将文档 ID 当作公网持久存储。
+当前源码的两种 MCP 各有十个工具：本地含上传接口，Worker 含独立测量接口。线上版本与来源提交以 `/health` 为准。原文位置为 Unicode 码点半开区间；分块不能丢失、插入或归一化字符，不能将文档 ID 当作公网持久存储。
 
 ### 统一数学任务与动作路由
 
@@ -74,12 +74,15 @@ learner_state 的每项只含 concept/status/evidence/observed_at，状态为 un
 
 plan/example/derive/verify/teach/rewrite 以及无原文的 literature 返回 output_scope，明确为进行中的工作。带 annotations 时局部动作仍执行真实证据检查并保留全部图 findings；teach 不要求全局 findings 清空，不发最终成稿通过回执。exposition/editorial 保持原有门槛，最终交付不能用局部任务代替审核。rewrite 返回指向 prepare_mathematical_rewrite 的 handoff，具体文本权限与候选检查继续由已有工具负责。
 
-CLI 使用相同入口，原文路径可省略；needs 和 learner_state 从显式 JSON 文件读取：
+CLI 使用相同入口，原文路径可省略；needs 和 learner_state 从显式 JSON 文件读取。长请求可用与 `--request` 互斥的 `--request-file`，按 UTF-8 读取并保留 BOM、CRLF 和空白，避开操作系统的命令行长度限制；两种入口均执行 30,000 Unicode 码点上限：
 
 ```sh
 style-compiler prepare-explanation auto --request "从可算例子理解商空间"
 style-compiler prepare-explanation auto --request "继续同一个数学目标" --needs needs.json --learner-state learner.json
+style-compiler prepare-explanation auto --request-file request.txt --needs needs.json
 ```
+
+MCP 的 request 保持字符串或显式 null；矩阵文本、JSON 样式文本和字面字符串 `"null"` 不被再次解析。needs 和 learner_state 应直接提供 JSON 数组，不将数组编码为字符串。
 
 ### 短文任务与最终候选
 
@@ -139,7 +142,7 @@ else:
 
 ### 托管 MCP
 
-[README 的 MCP 连接入口](../README.md#公网-mcp)提供显式选择的远程用法。当前源码为 2.1.0，新增路由尚未部署；Sites 站点的实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
+[README 的 MCP 连接入口](../README.md#hosted-mcp)提供显式选择的远程用法。当前源码为 2.1.0；Sites 站点的实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
 
 托管服务保留固定 Git 来源和全部许可。实际工具列表与 source_commit 由 `/health` 返回，仓库变更不会自动部署。Sites 为 `/mcp` 做 OAuth 身份验证，现有个人插件复用原连接；匿名直连返回带资源发现地址的 401。早期 0.2.1 的 No Auth 说明已由实际连接结果取代，不改变站点公开访问范围。
 

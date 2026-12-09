@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-从可手算的例子和读者背景出发，学习数学理论、重建论文论证、独立推导与验证，再组织清楚的讲解。知识衔接、检索、算例、证明和表达围绕同一数学目标推进。支持中文和英文，也可用于已有数学文本的改写。当前源码版本：**2.1.0**，新增路由尚未部署。
+从可手算的例子和读者背景出发，学习数学理论、重建论文论证、独立推导与验证，再组织清楚的讲解。知识衔接、检索、算例、证明和表达围绕同一数学目标推进。支持中文和英文，也可用于已有数学文本的改写。当前源码版本：**2.1.0**，实际部署版本与来源提交见[服务状态](https://mathematician-humanizer.proffitteoy.chatgpt.site/health)。
 
 表达规则改编自 [Humanizer 3.1.0](https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8)，保留全部 26 项主题及 [Siqi Chen（2025）的 MIT 通知](references/upstream-LICENSE.txt)；本项目增补数学理解协议和论证习惯。
 
@@ -22,7 +22,7 @@
 
 现有 `prepare_explanation_task` 也支持只有数学问题的任务：提交 `request` 和按依赖排序的 `needs`，默认 auto 选择下一步算例、推导、检索、验证或讲解；没有 needs 时先规划。已有论文的阶段调用继续可用。逐概念的 `learner_state` 携带依据和日期，局部讲解保留未决问题，最终成稿继续通过证据与审核门槛。参数和可复制示例见[统一数学任务](docs/architecture.md#统一数学任务与动作路由)。
 
-润色句子或段落时可直接说“只润色，保留公式与引用，不新增事实”。当前源码的 `prepare_mathematical_rewrite` 默认选择 `polish`，不要求检索或证明图；`audit_rewrite` 检查实际候选稿。检索与增加引用分别设置，完整规则通过 `get_writing_guide` 按需读取。新增接口尚未在本次工作中部署，线上可用工具以服务状态为准。
+润色句子或段落时可直接说“只润色，保留公式与引用，不新增事实”。`prepare_mathematical_rewrite` 默认选择 `polish`，不要求检索或证明图；`audit_rewrite` 检查实际候选稿。检索与增加引用分别设置，完整规则通过 `get_writing_guide` 按需读取。
 
 修订支持候选哈希绑定的精确局部补丁，保留未改文字，并重新审核修改后的稿件。反馈分别报告表达测量和数学材料覆盖情况；八项统计、重复正文行及覆盖计数都不能替代内容判断。补丁参数与宿主用法见[运行协议](docs/architecture.md#短文任务与最终候选)。
 
@@ -81,7 +81,7 @@ https://mathematician-humanizer.proffitteoy.chatgpt.site/mcp
 
 服务使用 Streamable HTTP，Sites 负责 OAuth 验证，无需另配模型 API 密钥。网页公开访问与 MCP 的连接认证分别处理；匿名 MCP 请求会返回 OAuth 发现信息。
 
-工具覆盖原文解析与重读、证明依赖检查、七阶段任务、数学审查回执、表层测量及改写入口。当前源码另有无需论文图的候选审核；精确参数、十个工具的区别和本地接口见[运行协议](docs/architecture.md#工具与输入)。
+工具覆盖原文解析与重读、证明依赖检查、数学任务路由、数学审查回执、表层测量及改写入口，以及无需论文图的候选审核。精确参数、十个工具的区别和本地接口见[运行协议](docs/architecture.md#工具与输入)。
 
 公网论文输入使用 `paper={"text":"原文","format":"latex","source":"来源标识"}`，也可提供有序 `chunks` 数组。单篇上限 2,000,000 个 Unicode 码点，请求另受 8 MiB 限制。PDF 应先本地提取并核对公式；客户端和托管平台按各自策略处理请求。
 

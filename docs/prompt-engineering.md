@@ -12,6 +12,8 @@ Python 提供文本结构、身份、证据核对、图运算、任务门槛和�
 
 prepare_explanation_task 默认 auto，从调用方按依赖排序的 needs 取首项；没有 needs 时先 plan，显式 stage 优先。映射与知识状态由 Python 的 NEED_STAGES/KNOWLEDGE_STATES 所有，构建导出给 Worker。输入合同、JSON 和 CLI 示例见[运行协议](architecture.md#统一数学任务与动作路由)。路由只检查声明结构，不做语义分类；动作选择正确性与教学收益需要行为评价。
 
+literature 只要求当前任务；论文目录、证明节点和来源账本在已有时提供，无论文任务也可准备资料检索。
+
 learner_state 的逐概念状态、依据和日期只用于背景适配，不自动转成 known_nodes、reading_coverage 或证明 coverage。状态由调用方随任务携带，工具不读取私有库、运行模型或持久化记忆。未知背景用短小算例补足，不由笔记主题猜测熟练度。
 
 polish/explain/proof_audit/research 继续定义当前文本子任务的权限，检索与引用要求分别确定。局部学习和解释使用 example/derive/verify/teach，保留未决事项；最终论文讲解使用下图的原文子阶段和严格审核。literature 可无原文、无证明图启动，并随资料缺口重入；用户明确要求调研时先实际取得和读取资料。同一个模型可以执行所有动作，不以模型数量作为设计目标。

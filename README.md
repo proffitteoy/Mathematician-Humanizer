@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Learn mathematics from small computable examples, connect it to the reader's background, reconstruct proofs, and check derivations and counterexamples. Reading, research, reasoning and writing serve the same mathematical goal. Existing English and Chinese text revision remains available. Current source version: **2.1.0**; the new routing has not been deployed.
+Learn mathematics from small computable examples, connect it to the reader's background, reconstruct proofs, and check derivations and counterexamples. Reading, research, reasoning and writing serve the same mathematical goal. Existing English and Chinese text revision remains available. Current source version: **2.1.0**; check the [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) for the deployed version and source commit.
 
 The writing rules adapt [Humanizer 3.1.0](https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8) and retain its 26 editorial topics and [Siqi Chen’s 2025 MIT notice](references/upstream-LICENSE.txt).
 
@@ -24,7 +24,7 @@ The existing `prepare_explanation_task` accepts a mathematical `request` without
 
 If the plugin is already connected, keep using that connection. New connections authenticate through Sites OAuth. Use `get_writing_guide` for the full guide. If your chat still lists only the three legacy tools, reopen it or rescan the tools. The [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) shows the deployed version and source commit.
 
-For a sentence or paragraph, ask to polish it while preserving meaning, formulas, and citations. In the current source, `prepare_mathematical_rewrite` defaults to `polish`, with no search or proof graph; `audit_rewrite` checks the actual candidate. Research and added citations are separate choices. These new interfaces have not been deployed as part of this change; check the service status for available tools.
+For a sentence or paragraph, ask to polish it while preserving meaning, formulas, and citations. `prepare_mathematical_rewrite` defaults to `polish`, with no search or proof graph; `audit_rewrite` checks the actual candidate. Research and added citations are separate choices.
 
 Revisions support exact local edits bound to the candidate hash, followed by a fresh audit. Feedback separates expression measurements from declared mathematical coverage. Counts and repeated prose lines support review; they do not certify meaning or writing quality. See the [runtime protocol](docs/architecture.md#短文任务与最终候选) for patch and host contracts.
 
@@ -79,7 +79,7 @@ https://mathematician-humanizer.proffitteoy.chatgpt.site/mcp
 
 The service uses Streamable HTTP. Sites handles OAuth, so you do not need a separate model API key. The website is public, but MCP connections require authentication. Unauthenticated MCP requests receive OAuth discovery information.
 
-The current source offers ten tools covering source parsing and rereading, proof-dependency checks, seven-stage tasks, mathematical review receipts, writing measurements, scoped rewrite preparation, and candidate audits without a proof graph. See the [runtime guide](docs/architecture.md#工具与输入) for exact parameters and local interfaces.
+The current source offers ten tools covering source parsing and rereading, proof-dependency checks, mathematical task routing, mathematical review receipts, writing measurements, scoped rewrite preparation, and candidate audits without a proof graph. See the [runtime guide](docs/architecture.md#工具与输入) for exact parameters and local interfaces.
 
 Send a paper as `paper={"text":"Source text","format":"latex","source":"Source identifier"}` or supply an ordered `chunks` array. A paper can contain up to 2,000,000 Unicode code points, and the request has a separate 8 MiB limit. Extract PDFs locally and verify the equations before submitting text. The client and hosting platform handle requests under their respective policies.
 
