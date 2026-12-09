@@ -7,6 +7,7 @@
 - 不重新引入通用写作 skill、作者检测、模型动力学训练或以指标数量定义的路线。
 - 参考作者统一用 `one of the mathematicians` 或中性中文代称；技能名称、目录、正文和来源标识均不使用姓名。匿名化转换保留原始与当前指纹，不改统计数值或测量参数。
 - `math_reader` 负责保留原文的解析、证据和依赖检查；`math_exposition` 负责版本化分阶段 prompt、任务门槛与双重审核；`style_compiler` 保留统计职责。数学解释和写作由调用模型完成，不把分析器叫成证明器或生成器。
+- 数学学习、论文理解、推导、研究与表达围绕同一目标，按当前缺口选择动作。缺口映射与知识状态由 `math_exposition/prompts.py` 所有；读者知识记录带依据和日期，与论文节点、阅读覆盖和证明审核分开。局部 `teach` 保留 findings，最终成稿门槛不得绕过；私有记忆、笔记和评测答案不进入公开分发包。
 - `SKILL.md` 自身包含完整工作流与规则，普通改写不要求安装 Python。保持 README 使用说明、`agents/openai.yaml` 与 skill 一致；行为改变时更新 CHANGELOG。
 - README 与 SKILL 开头保留 Humanizer 的改编声明；26 项主题、编号与分组全部来自上游，工作流和通用内容保护也有上游来源。更新时区分改编与本项目增补，保持固定版本、逐条对应和随技能分发的完整 MIT 版权通知；参考数学家的匿名约定不替代上游版权归属。
 - `references/{statistical-style,mathematician-style}.md` 由 `style-compiler compile` 生成。改其解释规则时修改 `src/style_compiler/profiles.py`，然后重新生成；构建回执默认输出到 stdout，按需保存到被忽略的 `artifacts/`。

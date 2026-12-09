@@ -27,6 +27,73 @@ def rewrite_review(original, candidate, policy, status="pass"):
                           for f in receipt["review_findings"]]}
 
 
+class TaskRoutingTests(unittest.TestCase):
+    def test_one_problem_can_move_between_actions_without_a_paper(self):
+        request = "从小例子理解一个商空间，再核查推广中的缺口。"
+        self.assertEqual(prepare_stage(request=request)["stage"], "plan")
+        steps = [("background", "example"), ("derivation", "derive"), ("verification", "verify"),
+                 ("explanation", "teach"), ("source", "literature"), ("background", "example")]
+        for kind, expected in steps:
+            with self.subTest(kind=kind):
+                task = prepare_stage(request=request, needs=[{"kind": kind, "reason": "当前子目标仍有具体缺口"}])
+                self.assertEqual(task["stage"], expected)
+                self.assertEqual(task["request"], request)
+                self.assertIsNone(task["document_id"])
+                self.assertNotIn("reconstruction", task)
+                self.assertIn("not final manuscript", task["output_scope"])
+        edit = prepare_stage(request=request, needs=[{"kind": "expression", "reason": "修正刚才解释的一段文字"}])
+        self.assertEqual(edit["handoff"]["tool"], "prepare_mathematical_rewrite")
+
+    def test_routing_follows_dependency_order_and_explicit_actions(self):
+        needs = [{"kind": "verification", "reason": "先检查算例"}, {"kind": "source", "reason": "再核对外部推广"}]
+        task = prepare_stage(request="论文、润色和证明这些词不决定动作。", needs=needs)
+        self.assertEqual(task["stage"], "verify")
+        self.assertEqual(task["routing"]["basis"], "first_declared_need")
+        self.assertEqual(prepare_stage(request="同一个目标", needs=needs[::-1])["stage"], "literature")
+        self.assertEqual(prepare_stage("derive", request="同一个目标", needs=needs)["stage"], "derive")
+        needs[0]["reason"] = "调用后改动"
+        self.assertEqual(task["routing"]["needs"][0]["reason"], "先检查算例")
+
+    def test_learner_records_need_evidence_and_real_dates(self):
+        learner = {"concept": "商空间", "status": "encountered", "evidence": "用户说见过定义，尚未确认能运用", "observed_at": "2026-12-09"}
+        task = prepare_stage(request="解释商空间", learner_state=[learner])
+        self.assertEqual(task["learner_state"], [learner])
+        learner["status"] = "independent"
+        self.assertEqual(task["learner_state"][0]["status"], "encountered")
+        for change in ({"evidence": ""}, {"status": "mastered"}, {"observed_at": "2026-02-30"},
+                       {"observed_at": "20261209"}, {"observed_at": "0000-01-01"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                prepare_stage(request="解释商空间", learner_state=[dict(learner, **change)])
+
+    def test_source_contracts_cannot_be_faked_by_no_paper_tasks(self):
+        for stage in ("structure", "proof", "motivation", "exposition", "mathematical_audit", "editorial"):
+            with self.subTest(stage=stage), self.assertRaisesRegex(ValueError, "original document"):
+                prepare_stage(stage, request="没有论文原文")
+        for kwargs in ({}, {"request": "\u200b"}, {"request": "目标", "annotations": {}},
+                       {"request": "目标", "known_nodes": ["n1"]}, {"request": "目标", "needs": [{"kind": "background"}]},
+                       {"request": "目标", "needs": [{"kind": [], "reason": "错误类型"}]}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                prepare_stage(**kwargs)
+
+    def test_local_teaching_retains_gaps_and_final_manuscript_still_blocks(self):
+        document = parse_document(PAPER)
+        data = annotations(document)
+        data["coverage"]["n4"]["status"] = "gap"
+        task = prepare_stage(document=document, annotations=data, request="先解释已经算清的局部例子",
+                             needs=[{"kind": "explanation", "reason": "先讲清这个例子，保留推广缺口"}],
+                             learner_state=[{"concept": "投影", "status": "independent", "evidence": "本次完成了一个计算", "observed_at": "2026-12-09"}])
+        self.assertEqual(task["stage"], "teach")
+        self.assertTrue(task["reconstruction"]["findings"])
+        self.assertIn("n4", task["explanation_order"])
+        self.assertNotIn("presentation_policy", task)
+        with self.assertRaises(ValueError):
+            prepare_stage("exposition", document, data)
+        wrong = copy.deepcopy(data)
+        wrong["edges"][0]["evidence"][0]["quote"] = "虚构引文"
+        with self.assertRaises(ValueError):
+            prepare_stage("teach", document, wrong)
+
+
 class RewriteTests(unittest.TestCase):
     def test_initial_generation_has_only_the_text_output_contract(self):
         tasks = []

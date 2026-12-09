@@ -1,6 +1,6 @@
 # 数学理解与讲解的 Prompt 工程
 
-当前 Prompt 版本为 `2.0.2`，可执行正文位于 [prompts.py](../src/math_exposition/prompts.py)。这里说明设计依据、数据合同、交接门槛、实例与评价；[研究报告](proof-understanding-research.md)记录实际正文阅读、比较、限制和数学案例。每次调用只准备一个阶段，携带所需的数学结构与原文证据。
+当前 Prompt 版本为 `2.1.0`，可执行正文位于 [prompts.py](../src/math_exposition/prompts.py)。这里说明设计依据、数据合同、交接门槛、实例与评价；[研究报告](proof-understanding-research.md)记录实际正文阅读、比较、限制和数学案例。每次调用围绕同一数学目标准备当前动作，涉及原文时携带实际证据。
 
 ## 目标、职责与可验证范围
 
@@ -8,7 +8,13 @@
 
 Python 提供文本结构、身份、证据核对、图运算、任务门槛和测量。调用模型负责数学解释，外部检索工具负责实际取得文献，人类审阅者负责重要数学判断的独立检查。没有自动证明器、隐式联网、第二模型调用或已经验证的能力提升。
 
-先区分 polish/explain/proof_audit/research，再确定检索与引用要求。短文入口使用独立任务合同和候选审核，完整规则按需读取；普通润色不经过下面的论文阶段。论文理解采用一个总控、四个理解阶段、一个表达阶段和两个审核阶段。literature 可在没有证明图时启动，并在有缺口处重入；用户明确要求调研时必须先实际检索和读取资料。同一个模型可执行这些阶段，不以多模型数量作为设计目标。
+总控先简要规划当前问题、第一例与验证思路，再按知识、来源、推导、验证、讲解或表达缺口选择动作。数学 Agent 的算例起步、动态背景、独立推导和纠错追因要求与既有证据协议共同服务同一任务。任务不按仓库来源或“有论文/无论文”分组。
+
+prepare_explanation_task 默认 auto，从调用方按依赖排序的 needs 取首项；没有 needs 时先 plan，显式 stage 优先。映射与知识状态由 Python 的 NEED_STAGES/KNOWLEDGE_STATES 所有，构建导出给 Worker。输入合同、JSON 和 CLI 示例见[运行协议](architecture.md#统一数学任务与动作路由)。路由只检查声明结构，不做语义分类；动作选择正确性与教学收益需要行为评价。
+
+learner_state 的逐概念状态、依据和日期只用于背景适配，不自动转成 known_nodes、reading_coverage 或证明 coverage。状态由调用方随任务携带，工具不读取私有库、运行模型或持久化记忆。未知背景用短小算例补足，不由笔记主题猜测熟练度。
+
+polish/explain/proof_audit/research 继续定义当前文本子任务的权限，检索与引用要求分别确定。局部学习和解释使用 example/derive/verify/teach，保留未决事项；最终论文讲解使用下图的原文子阶段和严格审核。literature 可无原文、无证明图启动，并随资料缺口重入；用户明确要求调研时先实际取得和读取资料。同一个模型可以执行所有动作，不以模型数量作为设计目标。
 
 ```mermaid
 flowchart TD
@@ -50,10 +56,16 @@ MAR 的九类内容是完整 Statement、Hypotheses、Conclusion、Dependencies�
 
 | 阶段 | 最小输入 | 产物 | 程序检查与后续门槛 |
 |---|---|---|---|
+| plan | 当前问题；可选原文、知识记录和 needs | 简短目标、第一例、验证计划、按依赖排序的 needs | 无 needs 时默认；准备计划不表示完成数学工作 |
+| example | 当前概念缺口、带依据的知识背景 | 可复核小例子、障碍、条件变化和推广范围 | 无原文可启动；有限算例不升级为一般证明 |
+| derive | 当前子目标、假设与已取得材料 | 实际推导、构造或反例、核查与卡点 | 有 annotations 时照常检查原文绑定并保留 findings |
+| verify | 待核断言与实际工作材料 | 已证、算例检查、猜想或未决状态及依据 | 工具不执行验证、不认证模型自查结论 |
+| teach | 当前有依据的内容、知识背景及未决问题 | 局部讲解、支撑材料、下一缺口 | 不清空全局 findings；不代替最终成稿审核；公式与篇幅按当前需要 |
+| rewrite | 明确需要修改的准确正文 | 转交已有文本准备和候选审核工具 | handoff 不表示全局数学问题已解决 |
 | structure | 原文、警告、指定范围、读者背景 | 主要结果、全局假设、notation、reading_coverage、source_gaps | 原文身份和节点偏移可重建；下一步仍需模型核对提取边界 |
 | proof | 准确结果、完整证明、外部条件 | 方向明确的 edges、局部步骤、coverage、初步 arguments；另附 proof_plan | 证据逐字相等；已知节点；无重复/自环/环路；计算必要闭包 |
 | motivation | 图、关键构造原文、缺口 | obstruction/mechanism/idea、分类 claims、待核问题 | 缺失 MAR、unresolved 与错误归属形成 findings |
-| literature | 用户资料要求与目录；已有时再带图和待核问题 | 实读 external_sources、作品去重、方法比较与检索账本 | 可无 annotations 启动；回查时保留图 findings；不声称程序已联网检索 |
+| literature | 当前资料缺口；已有时带目录、图和待核问题 | 实读 external_sources、作品去重、方法比较与检索账本 | 可无原文/annotations 启动；回查时保留图 findings；不声称程序已联网检索 |
 | exposition | 已完成 MAR、依赖顺序、读者知识 | article、claim_map、删去背景的理由、open_issues | 图 findings 不为空时拒绝准备正文任务 |
 | mathematical_audit | 正文、原文、MAR、baseline | 五类审查 checks、候选哈希、原文 evidence | 区间/源文/哈希匹配；缺项、fail、unresolved 不进入润色 |
 | editorial | 当前审核回执、真实测量、风格规则 | article、局部 changes、保留异常的理由 | 重新计算审核门槛和测量，不接受伪造成功布尔值或过期回执 |
@@ -155,6 +167,8 @@ Editorial Review 先读取真实 presentation 反馈，再结合数学内容处�
 短文的 `rewrite-policy/1` 与 `rewrite-audit/1` 不依赖论文图。原始输入始终固定，审核绑定原文、当前候选、策略 SHA 与规则版本；程序违规与语义、表达复核分别处理。内容判断标为 caller_reported，任何种类的模型或人工自报都不升级为已验证的独立审核。可控宿主使用 `run_rewrite`，默认初稿加最多两次定向修订，只返回验收对应的正文；异常和预算耗尽保留待核项。完整参数及回执见[运行协议](architecture.md#短文任务与最终候选)。
 
 ## 工程与行为评价
+
+2.1.0 的新增回归使用独立构造的路由与协议输入，核对同一目标的动作重入、needs 顺序、知识记录依据与日期、无论文启动、局部工作保留 findings、最终门槛和 Python/Worker 一致性。没有复制私有数学评测题目、答案、评分器或保留集；这些工程用例不构成数学模型 Eval，也不证明用户已经理解或教学效果改善。
 
 短文的四组开发侧对照由 [evaluate_rewrites.py](../examples/evaluate_rewrites.py) 固定五类请求，每例默认三次，总共 60 个初始任务。旧全量 skill 绑定提交 `479932101953005d36a51f90a19ec7e9dd6a70ed`，生成与候选复核使用新进程，不共享生成历史；仍属模型审查，不是专家认证。只读 Codex CLI 保存实际事件、token、耗时与工具记录；研究任务可使用实际 web search。所有组共享同一 CLI 版本及默认模型设置，跨实验比较前仍需核对实际模型身份。
 

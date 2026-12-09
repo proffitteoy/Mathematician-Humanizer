@@ -1,5 +1,6 @@
 """Prepare evidence-bound tasks and keep mathematical and statistical audits separate."""
 import copy
+from datetime import date
 import json
 import re
 
@@ -264,25 +265,67 @@ def _audit_reconstruction(graph, document, annotations, baseline, candidate, lan
             "limits": "A recorded model/human assessment is not independent mathematical certification"}
 
 
-def prepare_stage(stage, document, annotations=None, reader="unspecified", known_nodes=None,
-                  baseline=None, candidate=None, audit=None, research=None):
-    from .prompts import PROMPTS, CONTROLLER, PROMPT_VERSION
-    needs_graph = stage in {"motivation", "exposition", "mathematical_audit", "editorial"} or (stage == "literature" and annotations is not None)
-    if not needs_graph or annotations is None:
-        validate_document(document)
+def prepare_stage(stage="auto", document=None, annotations=None, reader="unspecified", known_nodes=None,
+                  baseline=None, candidate=None, audit=None, research=None, request=None,
+                  learner_state=None, needs=None):
+    from .prompts import PROMPTS, CONTROLLER, PROMPT_VERSION, NEED_STAGES, KNOWLEDGE_STATES, WORKING_STAGES
+    if not isinstance(stage, str):
+        raise ValueError("Stage must be a string")
+    if request is not None and (not isinstance(request, str) or not has_content(request) or len(request) > 30000):
+        raise ValueError("Request needs 1–30,000 Unicode code points")
+    learner_state = [] if learner_state is None else learner_state
+    needs = [] if needs is None else needs
+    if not isinstance(learner_state, list) or not isinstance(needs, list):
+        raise ValueError("learner_state and needs must be lists")
+    for item in learner_state:
+        if (not isinstance(item, dict) or set(item) != {"concept", "status", "evidence", "observed_at"}
+                or item["status"] not in KNOWLEDGE_STATES
+                or any(not isinstance(item[k], str) or not has_content(item[k]) for k in ("concept", "evidence", "observed_at"))):
+            raise ValueError("Each learner record needs concept, status, evidence and observed_at")
+        try:
+            observed = date.fromisoformat(item["observed_at"])
+        except ValueError:
+            raise ValueError("observed_at must be a YYYY-MM-DD date") from None
+        if observed.isoformat() != item["observed_at"]:
+            raise ValueError("observed_at must be a YYYY-MM-DD date")
+    for need in needs:
+        if (not isinstance(need, dict) or set(need) != {"kind", "reason"} or not isinstance(need["kind"], str) or need["kind"] not in NEED_STAGES
+                or not isinstance(need["reason"], str) or not has_content(need["reason"])):
+            raise ValueError("Each need requires a supported kind and a concrete reason")
+    requested_stage = stage
+    if stage == "auto":
+        stage = NEED_STAGES[needs[0]["kind"]] if needs else "plan"
     if stage not in PROMPTS:
         raise ValueError("Unknown prompt stage: " + stage)
+    needs_graph = stage in {"motivation", "exposition", "mathematical_audit", "editorial"} or (annotations is not None and stage in (*WORKING_STAGES, "literature"))
+    if document is None:
+        if annotations is not None or known_nodes:
+            raise ValueError("Proof annotations and known_nodes require an original document")
+        if stage not in WORKING_STAGES and stage != "literature":
+            raise ValueError("This stage requires an original document")
+        if request is None:
+            raise ValueError("Provide request when no original document is supplied")
+    elif not needs_graph:
+        validate_document(document)
     if needs_graph:
         if annotations is None:
             raise ValueError("This stage requires evidence-bound proof annotations")
         graph = reconstruct(document, annotations)
     result = {"schema": "mathematical-task/1", "prompt_version": PROMPT_VERSION,
               "stage": stage, "controller": CONTROLLER, "instruction": PROMPTS[stage],
-              "document_id": document["document_id"], "reader": reader,
-              "source_index": [{k: n[k] for k in ("id", "kind", "start", "end", "section")} for n in document["nodes"]],
-              "sections": document["sections"],
-              "source_warnings": document["warnings"],
-              "source_access": "Re-read exact source spans; this index is not evidence of having read the full document"}
+              "document_id": document["document_id"] if document else None, "reader": reader,
+              "source_index": [{k: n[k] for k in ("id", "kind", "start", "end", "section")} for n in document["nodes"]] if document else [],
+              "sections": document["sections"] if document else [],
+              "source_warnings": document["warnings"] if document else [],
+              "source_access": "Re-read exact source spans; this index is not evidence of having read the full document" if document else "No original document supplied; do not invent paper claims or source anchors",
+              "request": request, "learner_state": copy.deepcopy(learner_state),
+              "routing": {"requested_stage": requested_stage, "selected_stage": stage,
+                          "basis": "first_declared_need" if requested_stage == "auto" and needs else "initial_plan" if requested_stage == "auto" else "explicit_stage",
+                          "needs": copy.deepcopy(needs), "provenance": "caller_reported; not a semantic classifier or evidence of completed work"}}
+    if stage in WORKING_STAGES or (stage == "literature" and document is None):
+        result["output_scope"] = "working_mathematics; retain open issues; not final manuscript acceptance"
+    if stage == "rewrite":
+        result["handoff"] = {"tool": "prepare_mathematical_rewrite", "default_task": "polish"}
     if stage in {"exposition", "editorial"}:
         result["presentation_policy"] = {"max_display_math_blocks": DISPLAY_MATH_LIMIT,
             "prefer_inline_math": True, "invented_reader_questions": False,
