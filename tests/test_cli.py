@@ -128,3 +128,20 @@ class CliTests(unittest.TestCase):
             run = self.run_cli("reconstruct", folder / "doc.json", folder / "ann.json")
             self.assertEqual(run.returncode, 2)
             self.assertNotIn("Traceback", run.stderr)
+
+    def test_task_routing_without_a_paper_and_with_dated_knowledge(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            needs = folder / "needs.json"
+            learner = folder / "learner.json"
+            needs.write_text(json.dumps([{"kind": "background", "reason": "先算清商空间的一个元素"}]), encoding="utf-8")
+            learner.write_text(json.dumps([{"concept": "商空间", "status": "encountered", "evidence": "本次见过定义", "observed_at": "2026-12-09"}]), encoding="utf-8")
+            run = self.run_cli("prepare-explanation", "auto", "--request", "从算例理解商空间", "--needs", needs, "--learner-state", learner)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            result = json.loads(run.stdout)
+            self.assertEqual(result["stage"], "example")
+            self.assertEqual(result["learner_state"][0]["status"], "encountered")
+            self.assertIsNone(result["document_id"])
+            run = self.run_cli("prepare-explanation", "exposition", "--request", "缺少原文")
+            self.assertEqual(run.returncode, 2)
+            self.assertNotIn("Traceback", run.stderr)

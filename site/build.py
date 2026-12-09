@@ -1,5 +1,6 @@
 """Build the stateless Worker from this exact checkout; no network or model calls."""
 import argparse
+import copy
 import hashlib
 import json
 from pathlib import Path
@@ -13,8 +14,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from math_reader.document import ALIASES, KINDS, parse_document
 from math_reader.graph import CLAIM_KINDS, RELATIONS, reconstruct
 from math_exposition.prompts import (CONTROLLER, PROMPTS, PROMPT_VERSION, TASK_DEFAULTS,
+                                     NEED_STAGES, KNOWLEDGE_STATES, WORKING_STAGES,
                                      REWRITE_COMMON, REWRITE_INSTRUCTIONS, REWRITE_REVIEW, REWRITE_RESEARCH, REWRITE_CITATIONS)
-from math_exposition.workflow import audit_rewrite, prepare_rewrite
+from math_exposition.workflow import audit_rewrite, prepare_rewrite, prepare_stage
 from style_compiler import __version__
 from style_compiler.editorial import (CITATION, DISPLAY_ENV, DISPLAY_MATH_LIMIT, FEEDBACK_LOCATION_LIMIT, HEADING, REFERENCE, PRESENTATION_PATTERNS, apply_text_edits,
                                      PROTECTED, REWRITE_RULES, RULESET_VERSION, statistical_feedback)
@@ -60,6 +62,7 @@ def main():
     data = {"version": __version__, "commit": commit, "repository": "https://github.com/proffitteoy/Mathematician-Humanizer",
             "paths": paths, "documents": documents, "hashes": hashes, "controller": CONTROLLER,
             "prompts": PROMPTS, "prompt_version": PROMPT_VERSION, "references": references,
+            "need_stages": NEED_STAGES, "knowledge_states": KNOWLEDGE_STATES, "working_stages": WORKING_STAGES,
             "node_kinds": sorted(KINDS), "node_aliases": ALIASES,
             "relations": sorted(RELATIONS), "claim_kinds": sorted(CLAIM_KINDS),
             "reference_sha256": hashlib.sha256(raw).hexdigest(),
@@ -110,6 +113,22 @@ def main():
                "parsing": [{"paper": {"text": text, "format": fmt, "source": "fixture"}, "expected": parse_document(text, fmt, "fixture")}
                            for text, fmt in [("\ufeff😀\r\n"+paper["text"], "latex"), ("# Results\n```tex\nTheorem fake\n```\n**Theorem 1.** X.\nProof. Y.\n# Next\nZ.", "markdown"), ("定理1：结论。\n证明：理由。", "text"),
                                              (r"\begin{thm*}\label{t}X.\end{thm*}\begin{证明}Y.\end{证明}", "latex")]]}
+    request = "从一个可手算例子理解当前数学目标😀，再核查推广。"
+    task_inputs = [
+        {"request": request},
+        {"request": request, "needs": [{"kind": "background", "reason": "先补商空间的一个算例"}],
+         "learner_state": [{"concept": "商空间", "status": "encountered", "evidence": "本次见过定义，未确认能独立运用", "observed_at": "2026-12-09"}]},
+        {"request": request, "needs": [{"kind": "verification", "reason": "先检查计算"}, {"kind": "source", "reason": "再核对资料"}]},
+        {"request": request, "needs": [{"kind": "source", "reason": "补查当前定义的适用条件"}]},
+        {"request": request, "needs": [{"kind": "expression", "reason": "修订已有说明的一段文字"}]},
+        {"request": request, "stage": "derive", "needs": [{"kind": "background", "reason": "保留后续背景问题"}], "paper": paper},
+    ]
+    incomplete = copy.deepcopy(annotations)
+    incomplete["coverage"]["n4"]["status"] = "gap"
+    task_inputs.append({"request": request, "paper": paper, "annotations": incomplete,
+                        "needs": [{"kind": "explanation", "reason": "先讲清已经计算的局部点，保留推广缺口"}]})
+    goldens["tasks"] = [{"arguments": item, "expected": prepare_stage(document=doc if "paper" in item else None,
+                         **{key: value for key, value in item.items() if key != "paper"})} for item in task_inputs]
     rewrite_cases = [
         ("😀我们要证明的不是逐点收敛，而是一致收敛。", "😀我们要证明的不是逐点收敛，而是一致收敛。", {}),
         ("为什么下面的证明需要紧性？", "为什么下面的证明需要紧性？", {}),
@@ -197,8 +216,8 @@ def main():
             f"# Mathematician Humanizer v2\n\nStateless Site MCP Worker, version {__version__}.\n\n"
             f"Exported from {data['repository']}/tree/{commit}. The canonical source and Python/Worker parity tests live in site/ in that repository.\n\n"
             "Run `node build.mjs` then `node --test test.mjs`. The build verifies pinned upstream hashes and does not fetch source.\n\n"
-            "Ten tools cover scoped rewrite preparation, candidate audits, source parsing, exact source windows, evidence-bound DAG/MAR, staged tasks, separate audits and actual surface measurement. Paper calls must carry original text or ordered chunks; manuscripts are not stored.\n\n"
-            "Presentation feedback counts standalone math blocks (default limit: 3) and flags staged questions or habitual not-X-but-Y turns. Inline equations are preferred; real questions, substantive contrasts and protected mathematics require contextual review.\n\n"
+            "Ten tools cover mathematical task routing, scoped rewrite preparation, candidate audits, source parsing, exact source windows, evidence-bound DAG/MAR and actual surface measurement. prepare_explanation_task accepts a request without a paper and follows dependency-ordered needs; dated learner records are caller-reported, not proficiency certification. Source-bound calls carry original text or ordered chunks; manuscripts and learner memory are not stored.\n\n"
+            "Final-article presentation feedback counts standalone math blocks (default limit: 3) and flags staged questions or habitual not-X-but-Y turns. Local learning and calculations use the detail needed by the current step. Inline equations are preferred; real questions, substantive contrasts and protected mathematics require contextual review.\n\n"
             "Literature tasks can start before proof annotations and revisit evidence gaps. The calling assistant performs actual search and reading, deduplicates works, and compares mechanisms and limits; the Worker does not contain a search engine. Proof plans explain subgoals and interfaces, and prose paragraphs follow complete units of argument.\n\n"
             "No proof certification, background model calls or author/quality scores. PDF and fixed linguistic parsers remain local. Full upstream MIT notice is preserved under upstream/references/.\n", encoding="utf-8", newline="\n")
     print(json.dumps({"output": str(output), "version": data["version"], "source_commit": commit, "documents": len(paths)}))

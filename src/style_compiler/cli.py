@@ -84,8 +84,11 @@ def main(argv=None):
     command.add_argument("-o", "--output", type=Path)
     command = commands.add_parser("prepare-explanation", help="Prepare a versioned mathematical understanding stage")
     from math_exposition.prompts import PROMPTS
-    command.add_argument("stage", choices=tuple(PROMPTS))
-    command.add_argument("document", type=Path)
+    command.add_argument("stage", choices=("auto", *PROMPTS))
+    command.add_argument("document", type=Path, nargs="?")
+    command.add_argument("--request", help="Current mathematical goal; required without a source document")
+    command.add_argument("--learner-state", type=Path, help="JSON concept records with status, evidence and date")
+    command.add_argument("--needs", type=Path, help="JSON needs ordered by the current mathematical dependencies")
     command.add_argument("--annotations", type=Path)
     command.add_argument("--reader", default="unspecified")
     command.add_argument("--known-node", action="append")
@@ -131,11 +134,13 @@ def main(argv=None):
             result = reconstruct(_read_json(args.document), _read_json(args.annotations), args.target)
         elif args.command == "prepare-explanation":
             from math_exposition.workflow import prepare_stage
-            result = prepare_stage(args.stage, _read_json(args.document),
+            result = prepare_stage(args.stage, _read_json(args.document) if args.document else None,
                 _read_json(args.annotations) if args.annotations else None, args.reader, args.known_node,
                 args.baseline.read_bytes().decode("utf-8") if args.baseline else None,
                 args.candidate.read_bytes().decode("utf-8") if args.candidate else None,
-                _read_json(args.audit) if args.audit else None, args.research)
+                _read_json(args.audit) if args.audit else None, args.research, args.request,
+                _read_json(args.learner_state) if args.learner_state else None,
+                _read_json(args.needs) if args.needs else None)
         elif args.command == "audit-exposition":
             from math_exposition.workflow import audit_exposition
             result = audit_exposition(_read_json(args.document), _read_json(args.annotations),

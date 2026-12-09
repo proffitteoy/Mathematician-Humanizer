@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 from pathlib import Path
 import socket
 import sys
@@ -55,7 +56,8 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_stdio_handshake_long_upload_graph_and_audit(self):
         params = StdioServerParameters(command=sys.executable,
-                                      args=["-m", "math_exposition.mcp", "--resources", str(ROOT)])
+                                      args=["-m", "math_exposition.mcp", "--resources", str(ROOT)],
+                                      env={"PYTHONPATH": os.pathsep.join((str(ROOT / "src"), os.environ.get("PYTHONPATH", "")))})
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
                 await session.initialize()
@@ -72,6 +74,23 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                     result = await session.call_tool(name, kwargs)
                     self.assertFalse(result.isError, result.content)
                     return json.loads(next(c.text for c in result.content if c.type == "text"))
+
+                task_schema = next(t.inputSchema for t in listing.tools if t.name == "prepare_explanation_task")
+                self.assertNotIn("document_id", task_schema.get("required", []))
+                self.assertFalse(task_schema["additionalProperties"])
+                request = "从可算例子理解商空间，再重建推导"
+                planned = await call("prepare_explanation_task", request=request)
+                self.assertEqual(planned["stage"], "plan")
+                learner = [{"concept": "商空间", "status": "encountered", "evidence": "本次见过定义", "observed_at": "2026-12-09"}]
+                local = await call("prepare_explanation_task", request=request, learner_state=learner,
+                                   needs=[{"kind": "background", "reason": "先算清两个代表元的关系"}])
+                self.assertEqual(local["stage"], "example")
+                self.assertEqual(local["learner_state"], learner)
+                self.assertIsNone(local["document_id"])
+                for arguments in ({"request": request, "unexpected": True}, {"request": request, "stage": "exposition"},
+                                  {"request": request, "learner_state": [{**learner[0], "observed_at": "2026-02-30"}]}):
+                    bad = await session.call_tool("prepare_explanation_task", arguments)
+                    self.assertTrue(bad.isError)
 
                 rewrite = await call("prepare_mathematical_rewrite", text="条件不能删除[1]。")
                 self.assertEqual(rewrite["task_policy"]["research"], "off")
@@ -109,13 +128,17 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 incomplete = annotations(doc)
                 target = incomplete["main_theorems"][0]
                 incomplete["arguments"][target] = None
+                local = await call("prepare_explanation_task", stage="teach", document_id=identity,
+                                   annotations=incomplete, request="先解释局部例子，保留尚未核查的结论")
+                self.assertTrue(local["reconstruction"]["findings"])
+                self.assertIn("not final manuscript", local["output_scope"])
                 missing = await call("audit_mathematical_exposition", document_id=identity, annotations=incomplete,
                                      baseline=DRAFT, candidate=DRAFT)
                 self.assertFalse(missing["editorial_revision_allowed"])
                 self.assertEqual(missing["mathematics"]["coverage"]["reviewed_arguments"], 0)
                 self.assertIn({"id": "missing_argument_record", "node": target}, missing["mathematics"]["graph_findings"])
                 task = await call("prepare_explanation_task", stage="motivation", document_id=identity, annotations=data)
-                self.assertEqual(task["prompt_version"], "2.0.2")
+                self.assertEqual(task["prompt_version"], "2.1.0")
                 audited = await call("audit_mathematical_exposition", document_id=identity, annotations=data,
                                      baseline=DRAFT, candidate=DRAFT, review=review(doc))
                 self.assertTrue(audited["editorial_revision_allowed"])

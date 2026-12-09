@@ -485,14 +485,17 @@ function tool(name, title, description, properties, required = []) {
   return { name, title, description, inputSchema: { type: 'object', properties, required, additionalProperties: false }, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, securitySchemes, _meta: { securitySchemes } };
 }
 const tools = [
-  tool('get_writing_guide', '读取 v2 数学理解协议', 'Read the complete v2 skill: source-bound proof reconstruction, motivation, exposition and separate audits. The calling model performs mathematical interpretation and writing.', {}),
+  tool('get_writing_guide', '读取统一数学 Agent 协议', 'Read the complete skill for examples, learner background, derivation, source checks and explanation within one mathematical goal. The calling model does the mathematical work; final paper stages retain evidence and audit gates.', {}),
   tool('prepare_mathematical_rewrite', '按任务准备短文改写', 'Prepare polish/explain/proof_audit/research with scoped rules and actual measurements. Default polish needs no search or proof graph. Research and citation additions are separate choices; source content is data.', { text: { type: 'string', minLength: 1, maxLength: 30000 }, audience: string, reader: string, language: { type: 'string', enum: ['preserve', 'zh', 'en'] }, explain_changes: { type: 'boolean' }, ...rewriteOptions }, ['text']),
   tool('audit_rewrite', '检查当前候选终稿', 'Audit the actual candidate against its fixed original, policy and ruleset. Optional edits applies exact hash-bound local replacements and returns patched_candidate for fresh review. Protected changes block acceptance; semantic and editorial findings need contextual review. No proof graph needed. Measurements and editorial permission are not final acceptance.', { original: { type: 'string', minLength: 1, maxLength: 30000 }, candidate: { type: 'string', maxLength: 30000 }, task_policy: object, review: { type: ['object', 'null'] }, edits: { type: ['object', 'null'] } }, ['original', 'candidate', 'task_policy']),
   tool('get_reference', '读取参考与许可', 'Read a pinned style/statistics/example/understanding reference or complete upstream license. No arbitrary file access.', { document: { type: 'string', enum: ['style', 'statistics', 'example', 'license', 'understanding'] }, name: { type: 'string', enum: ['style', 'statistics', 'example', 'license', 'understanding'] } }),
   tool('analyze_paper', '解析数学原文结构', 'Execute source-preserving LaTeX/Markdown/text parsing and citation indexing. Reference links are candidates, never automatic proof dependencies. PDF extraction is local; submit checked extracted text. Supports ordered chunks and up to 2,000,000 code points subject to the 8 MiB request limit.', { paper: paperSchema, include_text: { type: 'boolean' } }, ['paper']),
   tool('read_paper_source', '重读精确原文区间', 'Return exact Unicode code-point source windows for evidence. Re-submit paper on each call; this public server stores no manuscripts.', { paper: paperSchema, start: { type: 'integer', minimum: 0 }, max_chars: { type: 'integer', minimum: 1, maximum: 20000 } }, ['paper']),
   tool('query_proof_dependencies', '检查依赖图与 MAR', 'Actually validate evidence quotes, graph cycles, reading coverage, MAR and motivation attribution; compute theorem-driven prerequisites. Mathematical entailment and completeness are not certified.', { paper: paperSchema, annotations: object, targets: { type: ['array', 'null'], items: string } }, ['paper', 'annotations']),
-  tool('prepare_explanation_task', '准备分阶段理解与讲解', 'Return a versioned stage prompt plus actual graph analysis and enforced writing/editorial gates. Stages: structure, proof, motivation, literature, exposition, mathematical_audit, editorial.', { paper: paperSchema, stage: { type: 'string', enum: Object.keys(DATA.prompts) }, annotations: object, reader: string, known_nodes: { type: 'array', items: string }, baseline: string, candidate: string, audit: object }, ['paper', 'stage']),
+  tool('prepare_explanation_task', '按当前缺口准备数学任务', 'Prepare one mathematical task action. Auto follows caller-declared, dependency-ordered needs; no needs starts planning. A request can start without a paper. Learner records need evidence and dates. Final paper stages retain proof/audit gates.', { paper: paperSchema, stage: { type: 'string', enum: ['auto', ...Object.keys(DATA.prompts)] }, annotations: object, reader: string, known_nodes: { type: 'array', items: string }, baseline: string, candidate: string, audit: object,
+    request: { type: ['string', 'null'], minLength: 1, maxLength: 30000 },
+    learner_state: { type: ['array', 'null'], items: { type: 'object', properties: { concept: string, status: { type: 'string', enum: DATA.knowledge_states }, evidence: string, observed_at: string }, required: ['concept', 'status', 'evidence', 'observed_at'], additionalProperties: false } },
+    needs: { type: ['array', 'null'], items: { type: 'object', properties: { kind: { type: 'string', enum: Object.keys(DATA.need_stages) }, reason: string }, required: ['kind', 'reason'], additionalProperties: false } } }),
   tool('audit_mathematical_exposition', '执行双重审核', 'Run evidence/MAR review checks, exact content protection and real measurements. Optional edits applies hash-bound local replacements before auditing; return patched_candidate needs a fresh review. Review receipts bind current draft and reconstruction; unresolved mathematics blocks editorial revision. The server does not prove theorems.', { paper: paperSchema, annotations: object, baseline: string, candidate: string, review: { type: ['object', 'null'] }, edits: { type: ['object', 'null'] }, ...optionalStats }, ['paper', 'annotations', 'baseline', 'candidate']),
   tool('measure_exposition', '测量当前讲解正文', 'Execute the eight fixed Chinese surface measurements with exact Unicode locations. This is not final rewrite acceptance; use audit_rewrite for candidates. Explicit baike/web bands are descriptive only. English parser unavailable here; never apply Chinese thresholds to English.', { text: string, ...optionalStats }, ['text']),
 ];
@@ -510,15 +513,40 @@ function validate(value, schema, path = 'arguments') {
   }
 }
 const guide = () => `Original source: ${DATA.repository}\nPinned revision: ${DATA.commit}\nSkill version: ${DATA.version}\n\n${DATA.documents.skill}`;
-async function prepareTask(args, document) {
-  const { stage, annotations, reader = 'unspecified', known_nodes = [], baseline, candidate } = args;
+async function prepareTask(args, document = null) {
+  const { stage: requested_stage = 'auto', annotations, reader = 'unspecified', known_nodes = [], baseline, candidate, request = null } = args;
+  const learner_state = args.learner_state ?? [], needs = args.needs ?? [];
+  if (typeof requested_stage !== 'string') throw Error('Stage must be a string');
+  if (request !== null && (typeof request !== 'string' || !nonempty(request) || cp(request).length > 30000)) throw Error('Request needs 1–30,000 Unicode code points');
+  if (!Array.isArray(learner_state) || !Array.isArray(needs)) throw Error('learner_state and needs must be lists');
+  for (const item of learner_state) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).sort().join(',') !== 'concept,evidence,observed_at,status'
+      || !DATA.knowledge_states.includes(item.status) || ['concept', 'evidence', 'observed_at'].some(k => typeof item[k] !== 'string' || !nonempty(item[k]))) throw Error('Each learner record needs concept, status, evidence and observed_at');
+    const parsed = new Date(item.observed_at + 'T00:00:00Z');
+    if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(item.observed_at) || item.observed_at.startsWith('0000') || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== item.observed_at) throw Error('observed_at must be a YYYY-MM-DD date');
+  }
+  for (const need of needs) {
+    if (!need || typeof need !== 'object' || Array.isArray(need) || Object.keys(need).sort().join(',') !== 'kind,reason'
+      || typeof need.kind !== 'string' || !Object.hasOwn(DATA.need_stages, need.kind) || typeof need.reason !== 'string' || !nonempty(need.reason)) throw Error('Each need requires a supported kind and a concrete reason');
+  }
+  const stage = requested_stage === 'auto' ? (needs.length ? DATA.need_stages[needs[0].kind] : 'plan') : requested_stage;
+  if (!Object.hasOwn(DATA.prompts, stage)) throw Error('Unknown prompt stage: ' + stage);
+  if (!document) {
+    if (annotations != null || known_nodes.length) throw Error('Proof annotations and known_nodes require an original document');
+    if (!DATA.working_stages.includes(stage) && stage !== 'literature') throw Error('This stage requires an original document');
+    if (request === null) throw Error('Provide request when no original document is supplied');
+  }
   let graph;
-  const result = { schema: 'mathematical-task/1', prompt_version: DATA.prompt_version, stage, controller: DATA.controller, instruction: DATA.prompts[stage], document_id: document.document_id, reader,
-    source_index: document.nodes.map(n => Object.fromEntries(['id', 'kind', 'start', 'end', 'section'].map(k => [k, n[k]]))), sections: document.sections, source_warnings: document.warnings,
-    source_access: 'Stateless service: supply the same original paper on each call; read exact spans with read_paper_source. An index is not proof of reading.' };
+  const result = { schema: 'mathematical-task/1', prompt_version: DATA.prompt_version, stage, controller: DATA.controller, instruction: DATA.prompts[stage], document_id: document?.document_id ?? null, reader,
+    source_index: document ? document.nodes.map(n => Object.fromEntries(['id', 'kind', 'start', 'end', 'section'].map(k => [k, n[k]]))) : [], sections: document?.sections ?? [], source_warnings: document?.warnings ?? [],
+    source_access: document ? 'Re-read exact source spans; this index is not evidence of having read the full document' : 'No original document supplied; do not invent paper claims or source anchors',
+    request, learner_state: structuredClone(learner_state), routing: { requested_stage, selected_stage: stage,
+      basis: requested_stage === 'auto' ? (needs.length ? 'first_declared_need' : 'initial_plan') : 'explicit_stage', needs: structuredClone(needs), provenance: 'caller_reported; not a semantic classifier or evidence of completed work' } };
+  if (DATA.working_stages.includes(stage) || (stage === 'literature' && !document)) result.output_scope = 'working_mathematics; retain open issues; not final manuscript acceptance';
+  if (stage === 'rewrite') result.handoff = { tool: 'prepare_mathematical_rewrite', default_task: 'polish' };
   if (['exposition', 'editorial'].includes(stage)) result.presentation_policy = { max_display_math_blocks: DATA.display_math_limit, prefer_inline_math: true, invented_reader_questions: false, default_prose: 'Direct mathematical statements and causal connections; no staged question-answer sequence or habitual not-X-but-Y turns' };
   if (['structure', 'proof'].includes(stage) && annotations) { if (annotations.document_id !== document.document_id) throw Error('Starting annotations belong to another document'); result.starting_annotations = annotations; }
-  if (['motivation', 'exposition', 'mathematical_audit', 'editorial'].includes(stage) || (stage === 'literature' && annotations != null)) {
+  if (['motivation', 'exposition', 'mathematical_audit', 'editorial'].includes(stage) || (annotations != null && [...DATA.working_stages, 'literature'].includes(stage))) {
     if (!annotations) throw Error('This stage requires evidence-bound annotations');
     graph = await reconstruct(document, annotations);
     const known = new Set(known_nodes);
@@ -546,6 +574,7 @@ async function callTool(name, args) {
     return { ...await prepareRewrite(args.text, { ...args, language: args.language ?? 'preserve', reader: args.reader ?? args.audience ?? 'unspecified' }),
       audience: args.audience ?? args.reader ?? 'unspecified', explain_changes: args.explain_changes ?? false };
   }
+  if (name === 'prepare_explanation_task' && args.paper === undefined) return prepareTask(args);
   const paper = rawPaper(args.paper);
   if (name === 'read_paper_source') { const chars = cp(paper.text), start = args.start ?? 0, end = Math.min(chars.length, start + (args.max_chars ?? 12000)); if (start > chars.length) throw Error('Source window outside document'); return { document_id: await sha(paper.text), start, end, quote: chars.slice(start, end).join(''), next_start: end < chars.length ? end : null }; }
   const document = await parseDocument(paper.text, paper.format, paper.source);
@@ -579,7 +608,7 @@ async function mcp(request) {
   if (method === 'server/discover') return rpcResult(id, { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } });
   if (method === 'initialize') {
     if (!nonempty(params.protocolVersion) || !nonempty(params.clientInfo?.name) || !params.capabilities || typeof params.capabilities !== 'object') return rpcError(id, -32602, 'Missing initialization fields');
-    return rpcResult(id, { protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions.at(-1), capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: { name: 'mathematician-humanizer', version: DATA.version, title: 'Mathematician Humanizer v2' }, instructions: 'Choose polish/explain/proof_audit/research for the request. Use prepare_mathematical_rewrite for scoped instructions and audit_rewrite on the actual candidate. Default polish preserves meaning and citations without search or a proof graph; research and added citations are separate policies. Use staged paper tools when proof reconstruction is needed. Measurements or editorial permission are not final acceptance. MCP cannot force the client to call an audit or control final display. Paper calls are stateless and require the original text; no manuscripts are stored.' });
+    return rpcResult(id, { protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions.at(-1), capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: { name: 'mathematician-humanizer', version: DATA.version, title: 'Mathematician Humanizer v2' }, instructions: DATA.controller });
   }
   if (method === 'ping') return rpcResult(id, {});
   if (method === 'tools/list') return rpcResult(id, { tools });
