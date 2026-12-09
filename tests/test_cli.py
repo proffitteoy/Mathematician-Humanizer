@@ -145,3 +145,53 @@ class CliTests(unittest.TestCase):
             run = self.run_cli("prepare-explanation", "exposition", "--request", "缺少原文")
             self.assertEqual(run.returncode, 2)
             self.assertNotIn("Traceback", run.stderr)
+
+    def test_request_file_bypasses_windows_argv_limit_and_preserves_text(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "request.txt"
+            request = "\ufeff 目标：" + "𝑥" * 17000 + "\r\n继续推导。\r\n"
+            self.assertLess(len(request), 30000)
+            self.assertGreater(len(request.encode("utf-16-le")) // 2, 32767)
+            raw = request.encode("utf-8")
+            path.write_bytes(raw)
+            run = self.run_cli("prepare-explanation", "auto", "--request-file", path)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            result = json.loads(run.stdout)
+            self.assertEqual(result["stage"], "plan")
+            self.assertEqual(result["request"].encode("utf-8"), raw)
+            run = self.run_cli("prepare-explanation", "derive", "--request-file", path)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(json.loads(run.stdout)["stage"], "derive")
+
+    def test_request_file_retains_core_content_and_code_point_limits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "request.txt"
+            path.write_bytes(("𝑥" * 30000).encode("utf-8"))
+            run = self.run_cli("prepare-explanation", "auto", "--request-file", path)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(len(json.loads(run.stdout)["request"]), 30000)
+            for request in ("𝑥" * 30001, "", "\ufeff \r\n"):
+                with self.subTest(request_length=len(request)):
+                    path.write_bytes(request.encode("utf-8"))
+                    run = self.run_cli("prepare-explanation", "auto", "--request-file", path)
+                    self.assertEqual(run.returncode, 2)
+                    self.assertIn("Request needs 1–30,000 Unicode code points", run.stderr)
+                    self.assertNotIn("Traceback", run.stderr)
+
+    def test_request_file_conflicts_and_read_errors_are_clean(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "request.txt"
+            for options in (("--request", "目标", "--request-file", path),
+                            ("--request-file", path, "--request", "目标")):
+                run = self.run_cli("prepare-explanation", "auto", *options)
+                self.assertEqual(run.returncode, 2)
+                self.assertIn("not allowed with argument", run.stderr)
+                self.assertNotIn("Traceback", run.stderr)
+            run = self.run_cli("prepare-explanation", "auto", "--request-file", path)
+            self.assertEqual(run.returncode, 2)
+            self.assertNotIn("Traceback", run.stderr)
+            path.write_bytes(b"\xff")
+            run = self.run_cli("prepare-explanation", "auto", "--request-file", path)
+            self.assertEqual(run.returncode, 2)
+            self.assertIn("utf-8", run.stderr)
+            self.assertNotIn("Traceback", run.stderr)

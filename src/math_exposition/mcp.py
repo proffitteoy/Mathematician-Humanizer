@@ -29,6 +29,12 @@ def build_server(resources):
                 unknown = set(arguments) - definition.inputSchema["properties"].keys()
                 if unknown:
                     raise ValueError("Unknown arguments: " + ", ".join(sorted(unknown)))
+            if name == "prepare_explanation_task":
+                # Validate the native MCP values directly: FastMCP's JSON pre-parser
+                # otherwise decodes nullable text such as "null" or "[[1,0]]".
+                tool = self._tool_manager.get_tool(name)
+                validated = tool.fn_metadata.arg_model.model_validate(arguments)
+                return tool.fn_metadata.convert_result(tool.fn(**validated.model_dump_one_level()))
             return await super().call_tool(name, arguments)
 
     resources = Path(resources)
