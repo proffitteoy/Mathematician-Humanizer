@@ -7,6 +7,8 @@ import shutil
 import tempfile
 import unittest
 
+from examples.evaluate_understanding import CASES, collect, demo, prepare
+from math_exposition.prompts import PROMPTS, READER_GUIDANCE
 from style_compiler.profiles import compile_profiles
 from math_reader.document import read_document
 from math_reader.graph import reconstruct
@@ -71,6 +73,76 @@ class DeliveryTests(unittest.TestCase):
                  *(ROOT / "examples").rglob("*.md")]
         for path in paths:
             self.assert_local_links(path)
+
+    def test_demo_uses_both_existing_passages_without_revealing_filenames(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "demo"
+            self.assertEqual(demo(output)["delivered"], 2)
+            key = json.loads((output / "private-key.json").read_text(encoding="utf-8"))
+            self.assertEqual(set(key), {"argument.exposition.txt", "rewrite.final.txt"})
+            for source, record in key.items():
+                sheet = (output / "read" / (record["sample"] + ".md")).read_text(encoding="utf-8")
+                self.assertIn((ROOT / "examples" / source).read_text(encoding="utf-8"), sheet)
+                self.assertNotIn(source, sheet)
+                self.assertNotIn(record["probe"], sheet)
+
+    def test_reading_trial_preserves_reply_and_separates_failure_from_absence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "trial"
+            jobs = {name: {"context": "题", "probe": "变式"} for name in ("ok", "failed", "absent", "blank")}
+            reply = "第一行\r\n第二行\n\n第三行\r\n"
+            result = collect(output, jobs, [{"id": "ok", "text": reply}, {"id": "failed", "error": "missing"},
+                                            {"id": "blank", "text": "\u200b\ufeff"}])
+            records = json.loads((output / "private-key.json").read_text(encoding="utf-8"))
+            page = output / "read" / (records["ok"]["sample"] + ".md")
+            self.assertEqual(page.read_bytes().split(b"---", 1)[1], b"\n\n" + reply.encode() + b"\n")
+            self.assertEqual(records["ok"]["text_sha256"], hashlib.sha256(reply.encode()).hexdigest())
+            self.assertEqual((result["delivered"], result["failed"], result["missing"]), (1, 2, 1))
+            self.assertEqual(records["ok"]["status"], "delivered")
+            self.assertEqual(records["failed"]["status"], "failed")
+            self.assertEqual(records["failed"]["error"], "missing")
+            self.assertEqual(records["absent"]["status"], "missing")
+            self.assertNotIn("error", records["absent"])
+            self.assertEqual(records["blank"]["status"], "failed")
+            self.assertNotIn("sample", records["blank"])
+
+    def test_reading_trial_separates_recall_from_transfer_and_tracks_failures(self):
+        with tempfile.TemporaryDirectory() as folder:
+            plan, output = Path(folder) / "trial", Path(folder) / "readers"
+            self.assertEqual(prepare(plan, 1)["jobs"], len(CASES) * 4)
+            records = json.loads((plan / "plan.json").read_text(encoding="utf-8"))
+            prompts = (plan / "prompts.jsonl").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(records), len(prompts))
+            for line in prompts:
+                item = json.loads(line)
+                record = records[item["id"]]
+                self.assertNotIn(record["probe"], item["prompt"])
+                self.assertEqual(record["prompt_sha256"], hashlib.sha256(item["prompt"].encode()).hexdigest())
+                if record["case"] in {"completion", "assumption"} and record["condition"] in {"routed", "skill_routed"}:
+                    stage = "teach" if record["case"] == "completion" else "derive"
+                    self.assertIn(READER_GUIDANCE[stage], item["prompt"])
+                    self.assertIn(READER_GUIDANCE[stage], PROMPTS[stage])
+                    self.assertNotIn(PROMPTS[stage], item["prompt"])
+            first, second = list(records)[:2]
+            responses = [{"id": first, "text": "仅供流程演练"}, {"id": second, "error": "timeout"}]
+            result = collect(output, records, responses)
+            self.assertEqual((result["delivered"], result["failed"], result["missing"]), (1, 1, len(records) - 2))
+            key = json.loads((output / "private-key.json").read_text(encoding="utf-8"))
+            self.assertEqual(key[second]["error"], "timeout")
+            name = key[first]["sample"] + ".md"
+            read, recall, apply = [(output / step / name).read_text(encoding="utf-8")
+                                   for step in ("read", "recall", "apply")]
+            self.assertIn("仅供流程演练", read)
+            self.assertNotIn("仅供流程演练", recall + apply)
+            self.assertNotIn(first, read + recall + apply)
+            self.assertNotIn(records[first]["probe"], read + recall)
+            self.assertIn(records[first]["probe"], apply)
+            with self.assertRaises(FileExistsError):
+                prepare(plan, 1)
+            for invalid in ([{"id": "unknown", "text": "x"}], [{"id": first, "text": "x"}] * 2,
+                            [{"id": first, "text": "x", "error": "timeout"}]):
+                with self.assertRaises(ValueError):
+                    collect(output, records, invalid)
 
     def test_argument_example_is_replayable_and_source_bound(self):
         doc = read_document(ROOT / "examples/argument.tex")
