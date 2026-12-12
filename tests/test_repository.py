@@ -5,10 +5,12 @@ from pathlib import Path
 import re
 import shutil
 import tempfile
+import tomllib
 import unittest
 
 from examples.evaluate_understanding import CASES, collect, demo, prepare
-from math_exposition.prompts import PROMPTS, READER_GUIDANCE
+from math_exposition.prompts import PROMPTS, PROMPT_VERSION, READER_GUIDANCE
+from style_compiler import __version__
 from style_compiler.profiles import compile_profiles
 from math_reader.document import read_document
 from math_reader.graph import reconstruct
@@ -48,6 +50,9 @@ class DeliveryTests(unittest.TestCase):
         skill = (ROOT / "SKILL.md").read_text(encoding="utf-8")
         self.assertRegex(skill, r"\A---\nname: mathematician-humanizer\ndescription: \|")
         version = re.search(r'(?m)^  version: "(\d+\.\d+\.\d+)"$', skill).group(1)
+        self.assertEqual(version, __version__)
+        self.assertEqual(version, PROMPT_VERSION)
+        self.assertEqual(version, tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"])
         self.assertIn("## " + version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
         self.assertIn("$mathematician-humanizer", (ROOT / "agents/openai.yaml").read_text(encoding="utf-8"))
 

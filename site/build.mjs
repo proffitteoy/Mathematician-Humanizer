@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 const data = JSON.parse(readFileSync('data.json', 'utf8'));
 const manifest = JSON.parse(readFileSync('source-manifest.json', 'utf8'));
-if (!data.version.startsWith('2.') || manifest.version !== data.version || manifest.commit !== data.commit || manifest.preview !== data.preview) throw Error('Source provenance mismatch; re-export from the GitHub checkout');
+if (!data.version.startsWith('3.') || manifest.version !== data.version || manifest.commit !== data.commit || manifest.preview !== data.preview) throw Error('Source provenance mismatch; re-export from the GitHub checkout');
 for (const [key, path] of Object.entries(data.paths)) {
   const raw = readFileSync('upstream/' + path);
   if (createHash('sha256').update(raw).digest('hex') !== manifest.sha256[path]) throw Error('Pinned source changed: ' + path);
@@ -18,4 +18,4 @@ const html = readFileSync('index.html', 'utf8').replaceAll('__SOURCE_SHA__', dat
 const source = readFileSync('worker.mjs', 'utf8').replace('// BUILD_DATA', 'const DATA = ' + JSON.stringify(data) + ';\nconst HTML = ' + JSON.stringify(html) + ';');
 mkdirSync('dist/server', { recursive: true }); mkdirSync('dist/.openai', { recursive: true });
 writeFileSync('dist/server/index.js', source); writeFileSync('dist/.openai/hosting.json', JSON.stringify(hosting, null, 2) + '\n');
-console.log('Built Mathematician Humanizer v2 ' + (data.preview ? 'preview based on ' : 'from ') + data.commit);
+console.log('Built Mathematician Humanizer v' + data.version + ' ' + (data.preview ? 'preview based on ' : 'from ') + data.commit);

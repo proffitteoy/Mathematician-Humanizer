@@ -1,4 +1,4 @@
 interface:
-  display_name: "Mathematician Humanizer v2"
+  display_name: "Mathematician Humanizer v3"
   short_description: "从读者已有的思路出发，重建证明、追溯方法的来由，按需陪读者试做"
   default_prompt: "用 $mathematician-humanizer 推进当前数学目标。从我已有的推导接着讲。把你看中哪一点、因而选了这个做法的理由写进推导。用 prepare_explanation_task 按缺口选择算例、推导、检索、验证或讲解。要看构造怎样想到时用 discover。想自己试时用 practice，收到真实作答后带上原题、作答和给过的提示，按依据和日期记录知识背景。论文最终成稿保留原文证据与审核门槛。已有文本的润色使用 prepare_mathematical_rewrite 和 audit_rewrite，保留含义、公式和引用。推不出时明确卡点。"

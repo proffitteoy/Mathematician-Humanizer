@@ -238,7 +238,7 @@ def main():
             shutil.copyfile(ROOT / "site" / name, output / name)
         (output / "package.json").write_text(json.dumps({"name": "mathematician-humanizer-mcp", "version": __version__, "private": True, "type": "module", "scripts": {"build": "node build.mjs", "test": "node --test test.mjs"}}, indent=2)+"\n", encoding="utf-8")
         (output / "README.md").write_text(
-            f"# Mathematician Humanizer v2\n\nStateless Site MCP Worker, version {__version__}.\n\n"
+            f"# Mathematician Humanizer v{__version__}\n\nStateless Site MCP Worker.\n\n"
             f"{'Local preview based on' if preview else 'Exported from'} {data['repository']}/tree/{commit}. The canonical source and Python/Worker parity tests live in site/ in that repository.\n\n"
             "Run `node build.mjs` then `node --test test.mjs`. The build verifies pinned upstream hashes and does not fetch source.\n\n"
             "Ten tools cover mathematical task routing, scoped rewrite preparation, candidate audits, source parsing, exact source windows, evidence-bound DAG/MAR and actual surface measurement. prepare_explanation_task accepts a request without a paper and follows dependency-ordered needs; dated learner records are caller-reported, not proficiency certification. Source-bound calls carry original text or ordered chunks; manuscripts and learner memory are not stored.\n\n"

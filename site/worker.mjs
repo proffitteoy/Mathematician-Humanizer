@@ -624,7 +624,7 @@ async function mcp(request) {
   if (method === 'server/discover') return rpcResult(id, { supportedVersions: ['2026-07-28'], capabilities: { tools: {} } });
   if (method === 'initialize') {
     if (!nonempty(params.protocolVersion) || !nonempty(params.clientInfo?.name) || !params.capabilities || typeof params.capabilities !== 'object') return rpcError(id, -32602, 'Missing initialization fields');
-    return rpcResult(id, { protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions.at(-1), capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: { name: 'mathematician-humanizer', version: DATA.version, title: 'Mathematician Humanizer v2' }, instructions: DATA.controller });
+    return rpcResult(id, { protocolVersion: versions.includes(params.protocolVersion) ? params.protocolVersion : versions.at(-1), capabilities: { tools: {}, resources: {}, prompts: {} }, serverInfo: { name: 'mathematician-humanizer', version: DATA.version, title: 'Mathematician Humanizer v3' }, instructions: DATA.controller });
   }
   if (method === 'ping') return rpcResult(id, {});
   if (method === 'tools/list') return rpcResult(id, { tools });
