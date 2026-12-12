@@ -1,16 +1,16 @@
-# Mathematician Humanizer v2
+# Mathematician Humanizer v3
 
 English · [简体中文](README.zh-CN.md)
 
-Learn mathematics from small computable examples, connect it to the reader's background, reconstruct proofs, and check derivations and counterexamples. Reading, research, reasoning and writing serve the same mathematical goal. Existing English and Chinese text revision remains available. Current source version: **2.2.0**; check the [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) for the deployed version and source commit.
+Learn mathematics from small computable examples, connect it to the reader's background, reconstruct proofs, and check derivations and counterexamples. Reading, research, reasoning and writing serve the same mathematical goal. Existing English and Chinese text revision remains available. The source version is **3.0.0**. See the [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) for the deployed version and source commit.
 
 The writing rules adapt [Humanizer 3.1.0](https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8) and retain its 26 editorial topics and [Siqi Chen’s 2025 MIT notice](references/upstream-LICENSE.txt).
 
-[Use online](https://mathematician-humanizer.proffitteoy.chatgpt.site/) · [Quick start](#quick-start) · [Examples](#examples) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
+[Use online](https://mathematician-humanizer.proffitteoy.chatgpt.site/) · [Download the skill](https://github.com/proffitteoy/Mathematician-Humanizer/releases/download/v3.0.0/mathematician-humanizer-3.0.0.zip) · [Quick start](#quick-start) · [Examples](#examples) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
 ## Quick start
 
-Enable **Mathematician Humanizer v2** in ChatGPT or Codex. Attach the paper or a checked text extraction, and tell the assistant what the reader already knows. For example:
+Enable **Mathematician Humanizer** in ChatGPT or Codex. Attach the paper or a checked text extraction, and tell the assistant what the reader already knows. For example:
 
 ```text
 Start with a small example I can calculate by hand, and develop it toward this paper's core construction.
