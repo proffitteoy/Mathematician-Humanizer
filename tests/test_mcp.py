@@ -193,5 +193,9 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("writing_guide", editorial)
                 bad = await session.call_tool("read_paper_source", {"document_id": identity, "start": -1})
                 self.assertTrue(bad.isError)
+                sample = await session.call_tool("get_reference", {"name": "example"})
+                self.assertFalse(sample.isError)
+                for file in ("rewrite.md", "rewrite.original.txt", "rewrite.final.txt"):
+                    self.assertIn((ROOT / "examples" / file).read_text(encoding="utf-8"), sample.content[0].text)
                 bad = await session.call_tool("get_reference", {"name": "../README.md"})
                 self.assertTrue(bad.isError)

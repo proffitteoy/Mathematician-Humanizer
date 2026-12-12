@@ -39,13 +39,34 @@ test('v2 discovery and every supported initialization protocol', async () => {
   for (const tool of list.body.result.tools) { assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.annotations.readOnlyHint, true); }
 });
 
+test('health and guide identify a working tree preview separately from a pinned build', async () => {
+  const health = await (await worker.fetch(new Request('https://humanizer.example/health'))).json();
+  const guide = await call('get_writing_guide');
+  assert.equal(health.preview, manifest.preview);
+  assert.equal(health.base_commit, manifest.commit);
+  assert.equal(health.source_commit, manifest.preview ? null : manifest.commit);
+  assert.equal(guide.includes('Pinned revision:'), !manifest.preview);
+  assert.equal(guide.includes('Working tree preview'), manifest.preview);
+});
+
 test('full v2 skill, all 26 rules and upstream license remain available', async () => {
   const guide = await call('get_writing_guide'); assert.match(guide, /Skill version: 2\.2\.0/);
   const original = guide.slice(guide.indexOf('\n\n') + 2);
+  assert.equal(original.match(/^  version: "([^"]+)"\r?$/m)?.[1], manifest.version);
+  assert.equal(manifest.prompt_version, manifest.version);
   assert.equal(createHash('sha256').update(original).digest('hex'), manifest.sha256['SKILL.md']);
   assert.equal((original.match(/^### \d+\./gm) ?? []).length, 26);
   assert.match(await call('get_reference', { document: 'license' }), /Siqi Chen/);
   assert.match(await call('get_reference', { name: 'understanding' }), /MAR/);
+});
+
+test('example reference includes the exact original and final text', async () => {
+  const sample = await call('get_reference', { document: 'example' });
+  for (const [heading, path] of [['原稿', 'examples/rewrite.original.txt'], ['终稿', 'examples/rewrite.final.txt']]) {
+    const body = sample.split('\n## ' + heading + '\n\n')[1]?.split('\n## ')[0];
+    assert.ok(body);
+    assert.equal(createHash('sha256').update(body).digest('hex'), manifest.sha256[path]);
+  }
 });
 
 test('parser output exactly matches Python for Unicode, CRLF, LaTeX, Markdown and Chinese', async () => {

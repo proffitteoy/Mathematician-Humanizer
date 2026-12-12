@@ -81,7 +81,11 @@ def build_server(resources):
                  "understanding": "references/mathematical-understanding.md"}
         if name not in names:
             raise ValueError("Unknown reference")
-        return (resources / names[name]).read_text(encoding="utf-8")
+        text = (resources / names[name]).read_text(encoding="utf-8")
+        if name == "example":
+            for heading, file in (("原稿", "rewrite.original.txt"), ("终稿", "rewrite.final.txt")):
+                text += f"\n## {heading}\n\n" + (resources / "examples" / file).read_text(encoding="utf-8")
+        return text
 
     @server.tool()
     def analyze_paper(text: str, format: str = "latex", source: str = "caller-supplied") -> dict:

@@ -513,7 +513,7 @@ function validate(value, schema, path = 'arguments') {
     for (const [key, item] of Object.entries(value)) { if (schema.additionalProperties === false && !Object.hasOwn(schema.properties ?? {}, key)) throw Error(`Unknown ${path}.${key}`); if (schema.properties?.[key]) validate(item, schema.properties[key], `${path}.${key}`); }
   }
 }
-const guide = () => `Original source: ${DATA.repository}\nPinned revision: ${DATA.commit}\nSkill version: ${DATA.version}\n\n${DATA.documents.skill}`;
+const guide = () => `Original source: ${DATA.repository}\n${DATA.preview ? 'Working tree preview, base revision' : 'Pinned revision'}: ${DATA.commit}\nSkill version: ${DATA.version}\n\n${DATA.documents.skill}`;
 async function prepareTask(args, document = null) {
   const { stage: requested_stage = 'auto', annotations, reader = 'unspecified', known_nodes = [], baseline, candidate, request = null, attempt = null } = args;
   const learner_state = args.learner_state ?? [], needs = args.needs ?? [];
@@ -577,7 +577,13 @@ async function prepareTask(args, document = null) {
 async function callTool(name, args) {
   const definition = tools.find(t => t.name === name); if (!definition) throw Error('Unknown tool'); validate(args, definition.inputSchema);
   if (name === 'get_writing_guide') return guide();
-  if (name === 'get_reference') { const key = args.document ?? args.name; if (!DATA.paths[key]) throw Error('Unknown reference'); return `Original source: ${DATA.repository}/blob/${DATA.commit}/${DATA.paths[key]}\n\n${DATA.documents[key]}`; }
+  if (name === 'get_reference') {
+    const key = args.document ?? args.name;
+    if (!DATA.paths[key]) throw Error('Unknown reference');
+    const source = DATA.preview ? 'Working tree: ' + DATA.paths[key] : 'Original source: ' + DATA.repository + '/blob/' + DATA.commit + '/' + DATA.paths[key];
+    const body = key === 'example' ? DATA.documents.example + '\n## 原稿\n\n' + DATA.documents.original + '\n## 终稿\n\n' + DATA.documents.final : DATA.documents[key];
+    return source + '\n\n' + body;
+  }
   if (name === 'measure_exposition') return statistics(args.text, args.language, args.genre, args.reader, args.reference_source);
   if (name === 'audit_rewrite') return auditRewrite(args.original, args.candidate, args.task_policy, args.review, args.edits);
   if (name === 'prepare_mathematical_rewrite') {
@@ -635,7 +641,7 @@ export default {
   async fetch(request) {
     const path = new URL(request.url).pathname;
     if (path === '/mcp' || path === '/mcp/') return mcp(request);
-    if (path === '/health' && request.method === 'GET') return response({ status: 'ok', server: 'mathematician-humanizer', server_version: DATA.version, skill_version: DATA.version, prompt_version: DATA.prompt_version, source_commit: DATA.commit, transport: 'streamable-http', stateless: true, manuscript_storage: false, tools: tools.map(t => t.name), instrument_unicode_version: '15.0.0' });
+    if (path === '/health' && request.method === 'GET') return response({ status: 'ok', server: 'mathematician-humanizer', server_version: DATA.version, skill_version: DATA.version, prompt_version: DATA.prompt_version, preview: DATA.preview, source_commit: DATA.preview ? null : DATA.commit, base_commit: DATA.commit, transport: 'streamable-http', stateless: true, manuscript_storage: false, tools: tools.map(t => t.name), instrument_unicode_version: '15.0.0' });
     if (path === '/' && ['GET', 'HEAD'].includes(request.method)) return new Response(request.method === 'HEAD' ? null : HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'strict-origin-when-cross-origin' } });
     if (path === '/favicon.svg') return new Response('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#283e36"/><text x="32" y="45" text-anchor="middle" font-size="42" fill="#f1eee6">∑</text></svg>', { headers: { 'Content-Type': 'image/svg+xml' } });
     return response({ error: 'Not found' }, 404);
