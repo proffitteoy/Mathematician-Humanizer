@@ -2,7 +2,7 @@
 
 English · [简体中文](README.zh-CN.md)
 
-Learn mathematics from small computable examples, connect it to the reader's background, reconstruct proofs, and check derivations and counterexamples. Reading, research, reasoning and writing serve the same mathematical goal. Existing English and Chinese text revision remains available. Current source version: **2.1.0**; check the [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) for the deployed version and source commit.
+Learn mathematics from small computable examples, connect it to the reader's background, reconstruct proofs, and check derivations and counterexamples. Reading, research, reasoning and writing serve the same mathematical goal. Existing English and Chinese text revision remains available. Current source version: **2.2.0**; check the [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) for the deployed version and source commit.
 
 The writing rules adapt [Humanizer 3.1.0](https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8) and retain its 26 editorial topics and [Siqi Chen’s 2025 MIT notice](references/upstream-LICENSE.txt).
 
@@ -20,7 +20,9 @@ Read primary sources when evidence is missing, and state precisely where a deriv
 Explain one coherent point at a time so I can eventually reconstruct the main argument independently.
 ```
 
-The existing `prepare_explanation_task` accepts a mathematical `request` without a paper. Its default `auto` stage follows caller-declared `needs`, ordered by the current mathematical dependencies, to prepare an example, derivation, source search, verification or local explanation. With no needs it starts planning. Dated `learner_state` records require evidence; they do not certify proficiency. Local work preserves open issues, while final paper exposition retains its source and audit gates. Existing explicit paper stages remain available. See the [task routing contract](docs/architecture.md#统一数学任务与动作路由).
+To explore the choice of a construction, ask “What clues did we have before introducing that auxiliary quantity?” To try a new problem, ask for a variation without a hint. Share your attempt to pick up from your own reasoning. Ordinary explanations do not require a quiz.
+
+`prepare_explanation_task` accepts a mathematical `request` without a paper. Use `discover` to explore how a method arises and where it transfers. Use `practice` for voluntary exercises. An `attempt` carries the question, the reader’s response and any hint already given. The default `auto` stage follows ordered `needs`. With none, it responds to an attempt or starts planning. Dated learner records require evidence. Local work preserves open issues and final paper exposition retains its source and audit gates. See the [task examples](docs/architecture.md#统一数学任务与动作路由) and the [offline reading trial](docs/prompt-engineering.md#数学理解试读).
 
 If the plugin is already connected, keep using that connection. New connections authenticate through Sites OAuth. Use `get_writing_guide` for the full guide. If your chat still lists only the three legacy tools, reopen it or rescan the tools. The [service status](https://mathematician-humanizer.proffitteoy.chatgpt.site/health) shows the deployed version and source commit.
 
@@ -32,15 +34,15 @@ For an assistant that supports local skills, install [SKILL.md](SKILL.md) and in
 
 ## Examples
 
-Here is how the workflow connects the mathematical objects to the argument, using uniqueness in least squares:
+To see what can be unique in least squares, I'd like to give the coefficients some room to move while keeping the set of possible fits fixed.
 
-> Orthogonal projection onto the column space determines the unique best-fit vector. Any two coefficient vectors that produce that fit differ by a vector in the kernel, so the set of minimizers is a translate of the kernel. With full column rank the kernel is trivial, so the coefficients are unique too.
+> Adding a column gives me another coefficient to play with. As long as the new column lies in the old column space, the closest point to the target stays put. So I'll just copy a column. If its coefficient was 3, I can give the two copies 1 and 2, or 5 and −2. Every split of 3 gives me another way to write the same best fit.
 
 Build each paragraph around a complete step of the argument: the condition it uses, the deduction, and the result. Keep short equations inline. Final articles default to at most **three display-math blocks**; local learning and calculations use the detail the current step needs. Record exceptions for necessary derivations or protected source text. The tools report actual counts and locations for review.
 
 When a task calls for research, the assistant searches for and reads relevant sources, records the distinct works it consulted and what it could read, and counts mirrors or versions of the same work only once. The MCP service prepares the tasks and checks the supporting material; the assistant does the searching and reading with its available tools.
 
-- [Before-and-after rewrite](examples/rewrite.md): source draft, final text, and a receipt for protected content.
+- [Before-and-after rewrite](examples/rewrite.md) includes the original, the revision and the content check. `get_reference(name="example")` returns both drafts with the editing notes.
 - [Proof walkthrough](examples/argument.md): passages from the source, a dependency graph, staged tasks, and review checks.
 
 These are small, inspectable examples. Independent mathematical review and reader evaluation on real papers are still pending. The tools focus on mathematical learning, paper understanding, derivation and research. They can also help with theorem- or derivation-heavy material in adjacent fields, but do not provide dedicated tools for other disciplines.
