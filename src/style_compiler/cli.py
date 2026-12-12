@@ -91,6 +91,7 @@ def main(argv=None):
     request.add_argument("--request-file", type=Path, help="UTF-8 file containing the current mathematical goal; preserves BOM and line endings")
     command.add_argument("--learner-state", type=Path, help="JSON concept records with status, evidence and date")
     command.add_argument("--needs", type=Path, help="JSON needs ordered by the current mathematical dependencies")
+    command.add_argument("--attempt", type=Path, help="Practice reply JSON with question, response and optional hint")
     command.add_argument("--annotations", type=Path)
     command.add_argument("--reader", default="unspecified")
     command.add_argument("--known-node", action="append")
@@ -143,7 +144,8 @@ def main(argv=None):
                 _read_json(args.audit) if args.audit else None, args.research,
                 args.request_file.read_bytes().decode("utf-8") if args.request_file else args.request,
                 _read_json(args.learner_state) if args.learner_state else None,
-                _read_json(args.needs) if args.needs else None)
+                _read_json(args.needs) if args.needs else None,
+                _read_json(args.attempt) if args.attempt else None)
         elif args.command == "audit-exposition":
             from math_exposition.workflow import audit_exposition
             result = audit_exposition(_read_json(args.document), _read_json(args.annotations),

@@ -10,6 +10,12 @@ from style_compiler.contracts import text_hash
 from style_compiler.editorial import (DISPLAY_MATH_LIMIT, RULESET_VERSION, has_content,
                                      apply_text_edits, compact_feedback, lint, protected_spans, statistical_feedback)
 
+ATTEMPT_SCHEMA = {
+    "type": ["object", "null"], "required": ["question", "response"], "additionalProperties": False,
+    "properties": {key: {"type": "string", "minLength": 1, "maxLength": 30000}
+                   for key in ("question", "response", "hint")},
+}
+
 
 def resolve_task_policy(task="polish", research=None, citation_policy=None, locks=None, explain_changes=False,
                         language="zh", reader="unspecified"):
@@ -267,8 +273,9 @@ def _audit_reconstruction(graph, document, annotations, baseline, candidate, lan
 
 def prepare_stage(stage="auto", document=None, annotations=None, reader="unspecified", known_nodes=None,
                   baseline=None, candidate=None, audit=None, research=None, request=None,
-                  learner_state=None, needs=None):
-    from .prompts import PROMPTS, CONTROLLER, PROMPT_VERSION, NEED_STAGES, KNOWLEDGE_STATES, WORKING_STAGES
+                  learner_state=None, needs=None, attempt=None):
+    from .prompts import (PROMPTS, CONTROLLER, PROMPT_VERSION, NEED_STAGES, KNOWLEDGE_STATES,
+                          WORKING_STAGES, PRACTICE_FEEDBACK)
     if not isinstance(stage, str):
         raise ValueError("Stage must be a string")
     if request is not None and (not isinstance(request, str) or not has_content(request) or len(request) > 30000):
@@ -293,10 +300,23 @@ def prepare_stage(stage="auto", document=None, annotations=None, reader="unspeci
                 or not isinstance(need["reason"], str) or not has_content(need["reason"])):
             raise ValueError("Each need requires a supported kind and a concrete reason")
     requested_stage = stage
+    basis = "explicit_stage"
     if stage == "auto":
-        stage = NEED_STAGES[needs[0]["kind"]] if needs else "plan"
+        if needs:
+            stage, basis = NEED_STAGES[needs[0]["kind"]], "first_declared_need"
+        elif attempt is not None:
+            stage, basis = "practice", "learner_attempt"
+        else:
+            stage, basis = "plan", "initial_plan"
     if stage not in PROMPTS:
         raise ValueError("Unknown prompt stage: " + stage)
+    if attempt is not None:
+        if stage != "practice":
+            raise ValueError("Submit attempt only for practice or auto without other leading needs")
+        fields = ATTEMPT_SCHEMA["properties"]
+        if (not isinstance(attempt, dict) or not set(ATTEMPT_SCHEMA["required"]) <= attempt.keys() <= fields.keys()
+                or any(not has_content(v) or len(v) > fields[k]["maxLength"] for k, v in attempt.items())):
+            raise ValueError("Attempt needs question, response and optional hint, each 1–30,000 Unicode code points")
     needs_graph = stage in {"motivation", "exposition", "mathematical_audit", "editorial"} or (annotations is not None and stage in (*WORKING_STAGES, "literature"))
     if document is None:
         if annotations is not None or known_nodes:
@@ -320,10 +340,12 @@ def prepare_stage(stage="auto", document=None, annotations=None, reader="unspeci
               "source_access": "Re-read exact source spans; this index is not evidence of having read the full document" if document else "No original document supplied; do not invent paper claims or source anchors",
               "request": request, "learner_state": copy.deepcopy(learner_state),
               "routing": {"requested_stage": requested_stage, "selected_stage": stage,
-                          "basis": "first_declared_need" if requested_stage == "auto" and needs else "initial_plan" if requested_stage == "auto" else "explicit_stage",
+                          "basis": basis,
                           "needs": copy.deepcopy(needs), "provenance": "caller_reported; not a semantic classifier or evidence of completed work"}}
     if stage in WORKING_STAGES or (stage == "literature" and document is None):
         result["output_scope"] = "working_mathematics; retain open issues; not final manuscript acceptance"
+    if attempt is not None:
+        result.update(attempt=copy.deepcopy(attempt), instruction=PRACTICE_FEEDBACK)
     if stage == "rewrite":
         result["handoff"] = {"tool": "prepare_mathematical_rewrite", "default_task": "polish"}
     if stage in {"exposition", "editorial"}:

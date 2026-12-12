@@ -13,10 +13,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from math_reader.document import ALIASES, KINDS, parse_document
 from math_reader.graph import CLAIM_KINDS, RELATIONS, reconstruct
-from math_exposition.prompts import (CONTROLLER, PROMPTS, PROMPT_VERSION, TASK_DEFAULTS,
+from math_exposition.prompts import (CONTROLLER, PROMPTS, PROMPT_VERSION, PRACTICE_FEEDBACK, TASK_DEFAULTS,
                                      NEED_STAGES, KNOWLEDGE_STATES, WORKING_STAGES,
                                      REWRITE_COMMON, REWRITE_INSTRUCTIONS, REWRITE_REVIEW, REWRITE_RESEARCH, REWRITE_CITATIONS)
-from math_exposition.workflow import audit_rewrite, prepare_rewrite, prepare_stage
+from math_exposition.workflow import ATTEMPT_SCHEMA, audit_rewrite, prepare_rewrite, prepare_stage
 from style_compiler import __version__
 from style_compiler.editorial import (CITATION, DISPLAY_ENV, DISPLAY_MATH_LIMIT, FEEDBACK_LOCATION_LIMIT, HEADING, REFERENCE, PRESENTATION_PATTERNS, apply_text_edits,
                                      PROTECTED, REWRITE_RULES, RULESET_VERSION, statistical_feedback)
@@ -62,6 +62,7 @@ def main():
     data = {"version": __version__, "commit": commit, "repository": "https://github.com/proffitteoy/Mathematician-Humanizer",
             "paths": paths, "documents": documents, "hashes": hashes, "controller": CONTROLLER,
             "prompts": PROMPTS, "prompt_version": PROMPT_VERSION, "references": references,
+            "practice_feedback": PRACTICE_FEEDBACK, "attempt_schema": ATTEMPT_SCHEMA,
             "need_stages": NEED_STAGES, "knowledge_states": KNOWLEDGE_STATES, "working_stages": WORKING_STAGES,
             "node_kinds": sorted(KINDS), "node_aliases": ALIASES,
             "relations": sorted(RELATIONS), "claim_kinds": sorted(CLAIM_KINDS),
@@ -115,6 +116,11 @@ def main():
                                              (r"\begin{thm*}\label{t}X.\end{thm*}\begin{证明}Y.\end{证明}", "latex")]]}
     request = "从一个可手算例子理解当前数学目标😀，再核查推广。"
     task_inputs = [
+        {"request": request, "needs": [{"kind": "discovery", "reason": "这一步是怎样想到的"}]},
+        {"request": request, "needs": [{"kind": "practice", "reason": "我想独立试做"}]},
+        {"request": request, "attempt": {"question": "另一个解呢？", "response": "[[1,0]]\r\n😀", "hint": "观察核"}},
+        {"request": request, "attempt": None},
+        {"request": request, "stage": "practice", "attempt": {"question": "给出一个例子", "response": "null"}},
         {"request": request},
         {"request": request, "needs": [{"kind": "background", "reason": "先补商空间的一个算例"}],
          "learner_state": [{"concept": "商空间", "status": "encountered", "evidence": "本次见过定义，未确认能独立运用", "observed_at": "2026-12-09"}]},
@@ -127,6 +133,9 @@ def main():
     incomplete["coverage"]["n4"]["status"] = "gap"
     task_inputs.append({"request": request, "paper": paper, "annotations": incomplete,
                         "needs": [{"kind": "explanation", "reason": "先讲清已经计算的局部点，保留推广缺口"}]})
+    task_inputs.append({"request": request, "paper": paper, "annotations": incomplete,
+                        "needs": [{"kind": "practice", "reason": "继续原题"}],
+                        "attempt": {"question": "拟合向量唯一吗？", "response": "投影唯一，系数也唯一。"}})
     goldens["tasks"] = [{"arguments": item, "expected": prepare_stage(document=doc if "paper" in item else None,
                          **{key: value for key, value in item.items() if key != "paper"})} for item in task_inputs]
     rewrite_cases = [

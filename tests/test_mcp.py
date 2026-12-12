@@ -27,8 +27,20 @@ ROOT = Path(__file__).resolve().parents[1]
 @unittest.skipUnless(SDK_AVAILABLE, "Install optional MCP dependencies for protocol integration")
 class McpTests(unittest.IsolatedAsyncioTestCase):
     async def check_task_inputs(self, session):
+        schema = next(t.inputSchema for t in (await session.list_tools()).tools if t.name == "prepare_explanation_task")
+        attempt_schema = schema["properties"]["attempt"]
+        self.assertEqual(set(attempt_schema["required"]), {"question", "response"})
+        self.assertFalse(attempt_schema["additionalProperties"])
+        for field in ("question", "response", "hint"):
+            self.assertEqual(attempt_schema["properties"][field], {"type": "string", "minLength": 1, "maxLength": 30000})
         needs = [{"kind": "verification", "reason": "核对当前对象"}]
         learner = [{"concept": "矩阵", "status": "encountered", "evidence": "本次见过定义", "observed_at": "2026-12-09"}]
+        attempt = {"question": "独立试一个矩阵", "response": "[[1,0]]\r\n😀", "hint": "null"}
+        result = await session.call_tool("prepare_explanation_task", {"request": "继续", "attempt": attempt})
+        self.assertFalse(result.isError, result.content)
+        value = json.loads(result.content[0].text)
+        self.assertEqual(value["stage"], "practice")
+        self.assertEqual(value["attempt"], attempt)
         for request in ('[[1,0],[0,1]]', '{"matrix":[[1,0],[0,1]]}', "null", "[null]", '"null"'):
             with self.subTest(request=request):
                 result = await session.call_tool("prepare_explanation_task", {
@@ -51,6 +63,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
 
         for arguments in ({}, {"request": None}, {"request": [[1, 0], [0, 1]]},
                           {"request": "核对矩阵", "needs": json.dumps(needs)},
+                          {"request": "练习", "attempt": json.dumps(attempt)},
                           {"request": "核对矩阵", "learner_state": json.dumps(learner)}):
             with self.subTest(invalid_arguments=arguments):
                 result = await session.call_tool("prepare_explanation_task", arguments)
@@ -170,7 +183,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(missing["mathematics"]["coverage"]["reviewed_arguments"], 0)
                 self.assertIn({"id": "missing_argument_record", "node": target}, missing["mathematics"]["graph_findings"])
                 task = await call("prepare_explanation_task", stage="motivation", document_id=identity, annotations=data)
-                self.assertEqual(task["prompt_version"], "2.1.0")
+                self.assertEqual(task["prompt_version"], "2.2.0")
                 audited = await call("audit_mathematical_exposition", document_id=identity, annotations=data,
                                      baseline=DRAFT, candidate=DRAFT, review=review(doc))
                 self.assertTrue(audited["editorial_revision_allowed"])

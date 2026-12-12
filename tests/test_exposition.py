@@ -5,7 +5,7 @@ import unittest
 
 from math_reader.document import parse_document
 from math_reader.graph import reconstruct
-from math_exposition.prompts import PROMPTS
+from math_exposition.prompts import PRACTICE_FEEDBACK, PROMPTS
 from math_exposition.workflow import audit_exposition, audit_rewrite, prepare_rewrite, prepare_stage, resolve_task_policy, run_rewrite
 from style_compiler.contracts import text_hash
 from style_compiler.editorial import apply_text_edits, compact_feedback, statistical_feedback
@@ -32,7 +32,8 @@ class TaskRoutingTests(unittest.TestCase):
         request = "从小例子理解一个商空间，再核查推广中的缺口。"
         self.assertEqual(prepare_stage(request=request)["stage"], "plan")
         steps = [("background", "example"), ("derivation", "derive"), ("verification", "verify"),
-                 ("explanation", "teach"), ("source", "literature"), ("background", "example")]
+                 ("explanation", "teach"), ("discovery", "discover"), ("practice", "practice"),
+                 ("source", "literature"), ("background", "example")]
         for kind, expected in steps:
             with self.subTest(kind=kind):
                 task = prepare_stage(request=request, needs=[{"kind": kind, "reason": "当前子目标仍有具体缺口"}])
@@ -53,6 +54,47 @@ class TaskRoutingTests(unittest.TestCase):
         self.assertEqual(prepare_stage("derive", request="同一个目标", needs=needs)["stage"], "derive")
         needs[0]["reason"] = "调用后改动"
         self.assertEqual(task["routing"]["needs"][0]["reason"], "先检查算例")
+
+    def test_practice_uses_actual_reply_without_updating_reported_knowledge(self):
+        request = "自己试着恢复系数"
+        state = [{"concept": "核", "status": "encountered", "evidence": "读过定义", "observed_at": "2026-12-12"}]
+        need = [{"kind": "practice", "reason": "我来试一个变式"}]
+        first = prepare_stage(request=request, learner_state=state, needs=need)
+        self.assertEqual(first["instruction"], PROMPTS["practice"])
+        self.assertNotIn("attempt", first)
+        reply = {"question": "有几个解？", "response": "只有 (1,0)\r\n😀", "hint": "已给等式 x+y=1"}
+        task = prepare_stage(request=request, learner_state=state, attempt=reply)
+        self.assertEqual(task["routing"]["basis"], "learner_attempt")
+        self.assertEqual(task["stage"], "practice")
+        self.assertEqual(task["instruction"], PRACTICE_FEEDBACK)
+        self.assertEqual(task["learner_state"], first["learner_state"])
+        self.assertEqual(task["attempt"], reply)
+        reply["response"] = "改写"
+        self.assertEqual(task["attempt"]["response"], "只有 (1,0)\r\n😀")
+        self.assertEqual(prepare_stage(request=request, needs=need, attempt=reply)["routing"]["basis"], "first_declared_need")
+        self.assertEqual(prepare_stage(request=request, attempt=None)["stage"], "plan")
+
+    def test_practice_does_not_infer_answers_or_override_other_actions(self):
+        reply = {"question": "举例", "response": "😀" * 30000}
+        self.assertEqual(prepare_stage("practice", request="试做", attempt=reply)["attempt"], reply)
+        for invalid in ([], {}, {"question": "题"}, dict(reply, response="\u200b"), dict(reply, hint=None),
+                        dict(reply, response=2), dict(reply, grade=True), dict(reply, response=reply["response"] + "x")):
+            with self.assertRaises(ValueError):
+                prepare_stage(request="试做", attempt=invalid)
+        with self.assertRaises(ValueError):
+            prepare_stage("teach", request="讲解", attempt=reply)
+        with self.assertRaises(ValueError):
+            prepare_stage(request="核查", needs=[{"kind": "verification", "reason": "待核"}], attempt=reply)
+
+    def test_discovery_and_practice_keep_existing_open_issues(self):
+        doc = parse_document(PAPER)
+        data = annotations(doc)
+        data["coverage"]["n4"]["status"] = "gap"
+        for stage in ("discover", "practice"):
+            task = prepare_stage(stage, doc, data)
+            self.assertIn("proof_gap", [f["id"] for f in task["reconstruction"]["findings"]])
+            self.assertIn("not final manuscript", task["output_scope"])
+            self.assertNotIn("audit", task)
 
     def test_learner_records_need_evidence_and_real_dates(self):
         learner = {"concept": "商空间", "status": "encountered", "evidence": "用户说见过定义，尚未确认能运用", "observed_at": "2026-12-09"}

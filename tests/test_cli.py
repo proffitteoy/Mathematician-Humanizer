@@ -146,6 +146,17 @@ class CliTests(unittest.TestCase):
             self.assertEqual(run.returncode, 2)
             self.assertNotIn("Traceback", run.stderr)
 
+    def test_practice_attempt_file_preserves_answer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "attempt.json"
+            reply = {"question": "举例", "response": " [[1,0]]\r\n😀 "}
+            path.write_text(json.dumps(reply), encoding="utf-8")
+            run = self.run_cli("prepare-explanation", "auto", "--request", "继续", "--attempt", path)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            task = json.loads(run.stdout)
+            self.assertEqual(task["attempt"], reply)
+            self.assertEqual(task["stage"], "practice")
+
     def test_request_file_bypasses_windows_argv_limit_and_preserves_text(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "request.txt"
