@@ -1,43 +1,47 @@
 {
   "schema": "prose-lint/1",
   "original_sha256": "c075b015927375a218b12301bce8f4f20545412e7ddf72d228b276d7b101a8b8",
-  "candidate_sha256": "7ea1a260df9cb182829ab3b2ac9cbf09444467f17403c24d37c84e019081660a",
+  "candidate_sha256": "f6c02dfc9fd6c04d502c9404444ebe88dff892036adcb7ec485502c7b968028b",
   "status": "REVIEW_REQUIRED",
   "blockers": [],
   "warnings": [
     {
       "id": "logic_or_uncertainty_changed",
       "removed": {
-        "不": 3,
-        "未": 1
+        "不": 5,
+        "仅": 1
       },
-      "added": {},
+      "added": {
+        "可能": 1
+      },
       "requires": "semantic review; lexical differences do not prove changed meaning, equality does not prove preservation"
     }
   ],
   "surface_summary": {
     "sentence_proxy_lengths": [
-      19,
-      15,
-      16,
-      1,
-      31,
-      22,
-      5,
-      30,
-      9,
+      10,
       18,
-      9,
-      34,
+      26,
+      20,
+      15,
+      19,
+      26,
+      26,
+      6,
+      21,
+      19,
+      18,
       14,
+      18,
       22,
-      19
+      21,
+      9,
+      14
     ],
     "paragraph_proxy_lengths": [
-      34,
-      114,
-      75,
-      41
+      74,
+      113,
+      135
     ],
     "note": "Surface counts mix Han characters and word tokens; NOT the fixed Chinese parser, no reference threshold or pass band."
   },

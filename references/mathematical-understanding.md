@@ -4,13 +4,17 @@
 
 ## 当前问题、知识背景与局部工作
 
-request 保存当前目标，needs=[{kind,reason}] 按当前子问题的数学依赖排序。prepare_explanation_task 默认 auto：background→example、source→literature、derivation→derive、verification→verify、explanation→teach、expression→rewrite；无 needs 时先 plan，也可显式选择原有论文阶段。同一动作可随证据缺口、困惑或纠错重新进入。
+request 保存当前目标，needs=[{kind,reason}] 按当前子问题的数学依赖排序。prepare_explanation_task 默认 auto：background→example、source→literature、derivation→derive、verification→verify、explanation→teach、discovery→discover、practice→practice、expression→rewrite。无 needs 时有 attempt 就回应作答，否则先 plan，也可显式选择原有论文阶段。同一动作可随证据缺口、困惑或纠错重新进入。
 
 learner_state=[{concept,status,evidence,observed_at}] 为宿主提供的当前知识记录，状态为 unknown/encountered/understood/independent，每项保留具体依据和有效日期。它不替代论文节点、已读范围或证明 coverage。先查相关笔记和本次反馈，再用小例子补足未知前提；笔记存在不证明掌握，用户知识记录也不认证数学结论。
 
 先用可算的最小非平凡例子暴露当前障碍，逐步推广，再连接抽象定义与关键推导。每个关键公式说明对象、动机和结构作用，按需证明；独立推导、边界、反例、资料与计算分别记录支持范围。纠错追溯前置定义、算例和依赖，失败时标清卡点。
 
-plan/example/derive/verify/teach 是进行中的数学工作，按当前需要分配公式与篇幅。teach 可以先说明有依据的局部内容，保留已有图的 findings、未读范围及相关未决问题；最终文章仍使用下文 exposition 与双重审核门槛。rewrite 把明确的文本子任务交给已有短文准备与候选审核，完成后回到原目标。
+plan/example/derive/verify/teach/discover/practice 是进行中的数学工作，按当前需要分配公式与篇幅。teach 可以先说明有依据的局部内容，保留已有图的 findings、未读范围及相关未决问题；最终文章仍使用下文 exposition 与双重审核门槛。rewrite 把明确的文本子任务交给已有短文准备与候选审核，完成后回到原目标。
+
+discover 从构造提出前已有的线索说明做法，换题时重新核对能够保留的关系和失效的位置。不要替作者虚构经历。正常讲解无需试题。
+
+practice 供自愿练习。没有作答时给题就停。收到原话后，保持同一 request，传入 `attempt={question,response,hint?}`。question 为实际题面，response 为实际尝试，hint 只记已给过的帮助。auto 没有 needs 时据此进入 practice，也可指定 practice。显式阶段或首个 need 选中其他动作时不要混入 attempt。先核算再回应，沿读者已完成的步骤给提示或按要求讲完。工具不代答、不判分、不改写知识记录。
 
 知识与未决事项随调用携带，工具不自动读私有库或持久化记忆。相关笔记按宿主权限只读加载，未经授权不修改笔记或发布；规则改进提出可追溯提案，评测调优锁定案例、评分器与保留集。没有实际模型评测时不宣称理解效果提高。
 

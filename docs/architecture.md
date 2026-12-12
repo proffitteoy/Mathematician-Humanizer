@@ -38,14 +38,14 @@ Python 工具安装使用 `python -m pip install -e .`；需要 PDF 与 MCP 时�
 | 工具 | 本地输入与行为 | 公网输入与行为 |
 |---|---|---|
 | `get_writing_guide` | 读取资源目录的完整 skill | 读取固定提交的完整 skill |
-| `get_reference` | `name` 选择 style/statistics/example/license/understanding | `document` 或 `name` 选择同组参考 |
+| `get_reference` | `name` 选择 style/statistics/example/license/understanding | `document` 或 `name` 选择同组参考。两端的 `example` 均返回改写说明及完整原稿、终稿 |
 | `prepare_mathematical_rewrite` | `text`、`language`、`reader` 及任务策略选项，返回本次精简规则与真实反馈 | 另兼容 `audience`；同样支持 `explain_changes`；短稿上限 30,000 码点 |
 | `audit_rewrite` | `original`、`candidate`、完整 `task_policy`、可选 `review`；不需要论文图 | 相同输入与规则，回执绑定当前原文、候选、策略与规则版本 |
 | `analyze_paper` | `text`、`format`、`source`，返回进程内文档 ID 与目录 | `paper` 内提供 text 或有序 chunks；默认返回目录，可用 include_text 返回完整结构 |
 | `upload_paper_chunk` | 分块索引、总数与 upload_id，精确拼接 | 使用 paper.chunks；公网不保留上传状态 |
 | `read_paper_source` | `document_id`、`start`、`max_chars` | 每次携带 paper，再指定窗口 |
 | `query_proof_dependencies` | 文档 ID、annotations、可选 targets | paper、annotations、可选 targets |
-| `prepare_explanation_task` | request 可无原文启动；文档 ID 按阶段提供；auto、needs、learner_state 或显式 stage | 同一任务合同；涉及原文时携带 paper |
+| `prepare_explanation_task` | request 可无原文启动；文档 ID 按阶段提供；auto、needs、attempt、learner_state 或显式 stage | 同一任务合同；涉及原文时携带 paper |
 | `audit_mathematical_exposition` | 源文档、标注、baseline、candidate、可选 review | 同类材料；每次携带 paper |
 | `measure_exposition` | 由 analyze / audit 等接口返回测量 | 独立接收 text 与语言、体裁、读者、参考来源 |
 
@@ -68,18 +68,38 @@ Python 工具安装使用 `python -m pip install -e .`；需要 PDF 与 MCP 时�
 }
 ```
 
-这次返回 stage=example、当前 request、知识记录和 routing。needs 按调用方确认的数学依赖排序，auto 取第一项：background→example、source→literature、derivation→derive、verification→verify、explanation→teach、expression→rewrite。没有 needs 时先 plan；显式 stage 优先。工具不从关键词识别意图，不把动作准备当成缺口已经解决。完成一步后调用方根据真实产物与反馈更新 needs。
+这次返回 stage=example、当前 request、知识记录和 routing。needs 按调用方确认的数学依赖排序，auto 取第一项：background→example、source→literature、derivation→derive、verification→verify、explanation→teach、discovery→discover、practice→practice、expression→rewrite。没有 needs 时，提供实际作答 attempt 就进入 practice，否则先 plan。显式 stage 优先。工具不从关键词识别意图，不把动作准备当成缺口已经解决。完成一步后调用方根据真实产物与反馈更新 needs。
 
 learner_state 的每项只含 concept/status/evidence/observed_at，状态为 unknown/encountered/understood/independent，日期必须是有效 YYYY-MM-DD；每项需要具体依据。它与 known_nodes、reading_coverage 和证明 coverage 分别保存，不由笔记存在、读过论文或审核通过推断掌握。全部状态随调用携带，服务不加载私有仓库、不持久化个人记忆、不自动更新博客或笔记。
 
-plan/example/derive/verify/teach/rewrite 以及无原文的 literature 返回 output_scope，明确为进行中的工作。带 annotations 时局部动作仍执行真实证据检查并保留全部图 findings；teach 不要求全局 findings 清空，不发最终成稿通过回执。exposition/editorial 保持原有门槛，最终交付不能用局部任务代替审核。rewrite 返回指向 prepare_mathematical_rewrite 的 handoff，具体文本权限与候选检查继续由已有工具负责。
+plan/example/derive/verify/teach/discover/practice/rewrite 以及无原文的 literature 返回 output_scope，明确为进行中的工作。带 annotations 时局部动作仍执行真实证据检查并保留全部图 findings；teach 不要求全局 findings 清空，不发最终成稿通过回执。exposition/editorial 保持原有门槛，最终交付不能用局部任务代替审核。rewrite 返回指向 prepare_mathematical_rewrite 的 handoff，具体文本权限与候选检查继续由已有工具负责。
 
-CLI 使用相同入口，原文路径可省略；needs 和 learner_state 从显式 JSON 文件读取。长请求可用与 `--request` 互斥的 `--request-file`，按 UTF-8 读取并保留 BOM、CRLF 和空白，避开操作系统的命令行长度限制；两种入口均执行 30,000 Unicode 码点上限：
+**构造与试做**　想了解一个做法怎样产生时，可传入 `{"stage":"discover","request":"怎样想到把乘积等于单位元的元组拿来计数？"}`。这是可无论文启动的数学重建。有原文证据的论文动机阶段 motivation 仍按原合同工作。普通讲解用 teach，不必先出题。
+
+想自己做时，先用 `{"stage":"practice","request":"我想自己试试怎样找出所有最优系数"}` 准备题面。等读者真的作答后，仍用原目标，按实际对话填写。下例中的题面、回答与提示都是教学演示。
+
+```json
+{
+  "request": "我想自己试试怎样找出所有最优系数",
+  "attempt": {
+    "question": "拟合向量为 (s+t,0)，目标为 (1,2)。平方误差最小时，系数有哪些？",
+    "response": "我得到 s+t=1，所以只能是 (1,0)。",
+    "hint": "先把误差平方写成两项。"
+  }
+}
+```
+
+此时 auto 返回 stage=practice、routing.basis=learner_attempt、回应作答的 instruction 和原样的 attempt。本地与 Worker 的 `tools/list` 使用同一份 `attempt` 定义。question、response 必填，hint 只在已经提供帮助时填写，三者均为 1–30,000 码点的非空文本。attempt 可省略或为 null，未作答时不传空字符串。指定阶段或首个 need 指向其他动作时，混入 attempt 会报错。准备任务不改变 learner_state，调用助手按真实作答决定是否更新概念依据、日期和后续 needs。程序不判分，服务不记忆前一轮。
+
+CLI 使用相同入口，原文路径可省略；needs、learner_state、attempt 分别从 JSON 文件读取。下例 attempt.json 只含上面 attempt 的对象内容。长请求可用与 `--request` 互斥的 `--request-file`，按 UTF-8 读取并保留 BOM、CRLF 和空白，避开操作系统的命令行长度限制；两种入口均执行 30,000 Unicode 码点上限：
 
 ```sh
 style-compiler prepare-explanation auto --request "从可算例子理解商空间"
 style-compiler prepare-explanation auto --request "继续同一个数学目标" --needs needs.json --learner-state learner.json
 style-compiler prepare-explanation auto --request-file request.txt --needs needs.json
+style-compiler prepare-explanation discover --request "怎样想到用轮换来计数？"
+style-compiler prepare-explanation practice --request "我想自己试试怎样找出所有最优系数"
+style-compiler prepare-explanation auto --request "我想自己试试怎样找出所有最优系数" --attempt attempt.json
 ```
 
 MCP 的 request 保持字符串或显式 null；矩阵文本、JSON 样式文本和字面字符串 `"null"` 不被再次解析。needs 和 learner_state 应直接提供 JSON 数组，不将数组编码为字符串。
@@ -142,7 +162,7 @@ else:
 
 ### 托管 MCP
 
-[README 的 MCP 连接入口](../README.md#hosted-mcp)提供显式选择的远程用法。当前源码为 2.1.0；Sites 站点的实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
+[README 的 MCP 连接入口](../README.md#hosted-mcp)提供显式选择的远程用法。当前源码为 2.2.0；Sites 站点的实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
 
 托管服务保留固定 Git 来源和全部许可。实际工具列表与 source_commit 由 `/health` 返回，仓库变更不会自动部署。Sites 为 `/mcp` 做 OAuth 身份验证，现有个人插件复用原连接；匿名直连返回带资源发现地址的 401。早期 0.2.1 的 No Auth 说明已由实际连接结果取代，不改变站点公开访问范围。
 
@@ -192,7 +212,9 @@ python site/build.py
 node --test site/test.mjs
 ```
 
-构建的分发文档来自当前 HEAD 的 Git blob，发布前先完成源码提交，再生成产物。导出到既有 Sites 检出使用 `python site/build.py --output /absolute/site/checkout`；在那里运行 `node build.mjs` 与 `node --test test.mjs`，再通过 Sites 官方流程推送、保存和部署。服务状态中的 source_commit 应与此次导出提交一致。
+有未提交的构建输入时，默认生成工作区预览，指南、指令、改写示例和测试夹具都取当前工作区内容。预览的 `/health` 返回 `preview=true`、`source_commit=null` 和基线 `base_commit`。没有相关改动时，分发文档取 HEAD 的 Git blob。两种构建始终从固定提交读取冻结研究数据。Python 构建和 Node 重建都会核对技能、提示词和包版本。
+
+发布前先完成源码提交。用 `python site/build.py --require-clean --output /absolute/site/checkout` 导出到既有 Sites 检出，若构建输入还有未提交改动，命令会在写入前退出。在目标目录运行 `node build.mjs` 和 `node --test test.mjs`，再通过 Sites 官方流程推送、保存和部署。发布后核对服务的 `preview=false` 和 `source_commit`。
 
 ## 代码职责
 
@@ -218,7 +240,7 @@ node --test site/test.mjs
 
 统计反馈的实现由 `style_compiler.editorial.statistical_feedback` 所有，workflow 编排审核，本地 MCP 和站点构建直接调用统计模块。`profiles.verified_research_input` 只核验调用方提供的字节：本地命令读取工作区文件，站点构建仍读取固定提交的 Git blob。`supported_surface_features` 统一筛选冻结结果中 TRAIN 与 DEV 均支持的观察，风格卡保留原有来源范围、特征唯一性和方向检查。
 
-CLI 的阶段选项直接取自 `PROMPTS`；Worker 的数学节点种类、别名、依赖关系和概念归属类型通过既有构建 DATA 从 Python 合同导出。跨运行时算法继续分别实现，并用 Python 生成的 goldens 对照，不再手工维护这些同义清单。导出的合同来自当前检出的 Python 源码，因此发布前仍须先提交，再构建；分发文档继续按 Git blob 固定来源。
+CLI 的阶段选项直接取自 `PROMPTS`；Worker 的数学节点种类、别名、依赖关系和概念归属类型通过既有构建 DATA 从 Python 合同导出。跨运行时算法继续分别实现，并用 Python 生成的 goldens 对照，不再手工维护这些同义清单。作答字段由 workflow 中的 `ATTEMPT_SCHEMA` 统一声明，供本地服务与 Worker 使用。
 
 `prepare_stage` 需要图时由 `reconstruct` 完成原文及证据校验，其余阶段直接校验原文。编辑阶段复用当前调用刚重建的图，继续重算数学审核、内容保护和当前稿统计；公开审核入口仍独立重建。内部审核函数不接收工具参数或旧回执中的图，不能以通过布尔值绕过检查。Worker 使用相同的编排边界。
 

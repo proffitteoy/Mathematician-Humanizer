@@ -27,14 +27,14 @@
         <div class="tool"><code>prepare_mathematical_rewrite / audit_rewrite</code><h3>准备任务与检查候选</h3><p>分别确定任务、检索与引用要求；普通润色无需证明图或检索。按实际候选检查内容保护和待复核表达，支持有理由保留数学对比与真实问题。</p></div>
         <div class="tool"><code>get_writing_guide</code><h3>读取完整规则</h3><p>返回完整 v2 SKILL.md，包含数学理解流程、论证习惯、26 项规则和证据要求。</p></div>
         <div class="tool"><code>get_reference</code><h3>查阅参考材料</h3><p>按需读取博客风格卡、统计参考、完整改写示例或 MIT 许可。</p></div>
-<div class="tool"><code>analyze_paper / read_paper_source</code><h3>解析与重读原文</h3><p>保留公式、编号、引用候选和 Unicode 位置，按准确区间重读证据。</p></div><div class="tool"><code>query_proof_dependencies</code><h3>重建证明依赖</h3><p>检查引文、环路、阅读缺口和 MAR，追踪主定理真正需要的前置知识。</p></div><div class="tool"><code>prepare_explanation_task</code><h3>围绕当前缺口推进数学任务</h3><p>从问题或论文启动，结合有依据和日期的知识背景，准备算例、推导、检索、验证和局部讲解。最终成稿继续核对证明与来源。</p></div><div class="tool"><code>audit_mathematical_exposition / measure_exposition</code><h3>数学与统计分别审核</h3><p>核对绑定当前正文与证明图的审查回执，实际测量八项表层量，并报告独立公式计数、位置和需复核的句型。</p></div>
+<div class="tool"><code>analyze_paper / read_paper_source</code><h3>解析与重读原文</h3><p>保留公式、编号、引用候选和 Unicode 位置，按准确区间重读证据。</p></div><div class="tool"><code>query_proof_dependencies</code><h3>重建证明依赖</h3><p>检查引文、环路、阅读缺口和 MAR，追踪主定理真正需要的前置知识。</p></div><div class="tool"><code>prepare_explanation_task</code><h3>围绕当前缺口推进数学任务</h3><p>从问题或论文启动，结合有依据和日期的知识背景，准备算例、推导、检索、验证和局部讲解。用 discover 追溯方法，用 practice 试做并根据原题和作答继续。最终成稿继续核对证明与来源。</p></div><div class="tool"><code>audit_mathematical_exposition / measure_exposition</code><h3>数学与统计分别审核</h3><p>核对绑定当前正文与证明图的审查回执，实际测量八项表层量，并报告独立公式计数、位置和需复核的句型。</p></div>
       </section>
     </div>
-    <section class="example" aria-labelledby="example-title"><h2 id="example-title">一个改写示例</h2><div class="comparison"><article><div class="label">原稿</div><p>最小二乘不仅是寻找答案的工具，更是理解唯一性的窗口。拟合向量唯一，但系数的唯一性需要满列秩。这一点至关重要。</p></article><article><div class="label">终稿</div><p>最小二乘的拟合向量由正交投影唯一确定。恢复系数时，沿矩阵的核移动不会改变拟合结果；核为零时，系数也唯一。满列秩正好排除了这部分自由度。</p></article></div></section>
+    <section class="example" aria-labelledby="example-title"><h2 id="example-title">一个改写示例</h2><div class="comparison"><article><div class="label">原稿</div><p>最小二乘不仅是寻找答案的工具，更是理解唯一性的窗口。拟合向量唯一，但系数的唯一性需要满列秩。这一点至关重要。</p></article><article><div class="label">终稿</div><p>我想多添一个系数，又想让像空间保持原样。把矩阵的一列再抄一遍就行了。离目标最近的点没动。原来这一列的系数要是 3，现在配成 1 和 2、5 和 −2 都行。要让系数也唯一，列与列之间就不能有非平凡的线性关系，也就是要满列秩。</p></article></div></section>
     <details><summary>调用示例与使用边界</summary><pre id="prompt-example"></pre><p class="small muted">支持中文、英文及原语言输出。数学条件、量词、否定、定义域、事实、公式和引用优先于风格。工具不验证证明，不提供真人概率、作者相似度或写作质量分。发现重大数学问题时，GPT 应说明待核问题。</p></details>
-    <div class="attribution">发布自 <a href="https://github.com/proffitteoy/Mathematician-Humanizer/tree/__SOURCE_SHA__" target="_blank" rel="noopener noreferrer">Mathematician-Humanizer v2 · __SOURCE_SHORT__</a>。26 项清理规则、编号和 A–F 分组改编自 <a href="https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8" target="_blank" rel="noopener noreferrer">blader/humanizer 3.1.0</a>；本项目增补数学理解协议、六项论证习惯与示例。上游版权 © 2025 Siqi Chen，完整 MIT 通知随服务分发，可通过 <code>get_reference(document="license")</code> 读取。</div>
+    <div class="attribution">__SOURCE_LABEL__ <a href="https://github.com/proffitteoy/Mathematician-Humanizer/tree/__SOURCE_SHA__" target="_blank" rel="noopener noreferrer">Mathematician-Humanizer v2 · __SOURCE_SHORT__</a>。26 项清理规则、编号和 A–F 分组改编自 <a href="https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8" target="_blank" rel="noopener noreferrer">blader/humanizer 3.1.0</a>；本项目增补数学理解协议、六项论证习惯与示例。上游版权 © 2025 Siqi Chen，完整 MIT 通知随服务分发，可通过 <code>get_reference(document="license")</code> 读取。</div>
   </main>
-  <footer><span>Mathematician Humanizer v2 · 数学理解与讲解</span><a href="https://github.com/proffitteoy/Mathematician-Humanizer/blob/__SOURCE_SHA__/SKILL.md" target="_blank" rel="noopener noreferrer">查看 skill 原文 ↗</a></footer>
+  <footer><span>Mathematician Humanizer v2 · 数学理解与讲解</span><a href="https://github.com/proffitteoy/Mathematician-Humanizer/blob/__SOURCE_SHA__/SKILL.md" target="_blank" rel="noopener noreferrer">查看提交中的 skill ↗</a></footer>
   <script>
     const endpoint = window.location.origin + '/mcp';
     const prompt = "请使用 Mathematician Humanizer v2，围绕当前数学问题从一个可手算的最小例子开始。结合相关笔记和本次反馈判断需要补的背景，逐步引入定义，独立推导关键步骤并核对假设、边界和反例。资料不足时实际检索与读取原始来源；先讲清当前关键点，再继续同一目标。推不出时明确已确认、未确认和具体卡点。最终成稿保留原文证据与审核，已有文本的润色保留含义、公式和引用。";
@@ -52,7 +52,7 @@
         if (!response.ok) throw new Error('状态接口 HTTP ' + response.status);
         const health = await response.json();
         if (health.server_version !== '__VERSION__' || health.tools?.length !== 10) throw new Error('部署版本或工具数量不匹配');
-        status.textContent = 'v2 已部署 · 10 个工具 · 来源 ' + health.source_commit.slice(0, 7) + '；MCP 请用插件或 OAuth 连接';
+        status.textContent = health.preview ? '工作区预览 · 基线 ' + health.base_commit.slice(0, 7) : 'v2 已部署 · 10 个工具 · 来源 ' + health.source_commit.slice(0, 7) + '；MCP 请用插件或 OAuth 连接';
       } catch (error) { status.textContent = error.message || '检查失败，请稍后重试'; }
       finally { button.disabled = false; }
     });

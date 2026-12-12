@@ -7,7 +7,7 @@ import uuid
 from math_reader.document import parse_document
 from math_reader.graph import reconstruct
 from .prompts import CONTROLLER, PROMPT_VERSION
-from .workflow import audit_exposition, audit_rewrite as check_rewrite, prepare_rewrite, prepare_stage
+from .workflow import ATTEMPT_SCHEMA, audit_exposition, audit_rewrite as check_rewrite, prepare_rewrite, prepare_stage
 
 
 def build_server(resources):
@@ -21,6 +21,8 @@ def build_server(resources):
             for tool in tools:
                 if tool.name in self.strict_tools:
                     tool.inputSchema["additionalProperties"] = False
+                if tool.name == "prepare_explanation_task":
+                    tool.inputSchema["properties"]["attempt"] = ATTEMPT_SCHEMA
             return tools
 
         async def call_tool(self, name, arguments):
@@ -79,7 +81,11 @@ def build_server(resources):
                  "understanding": "references/mathematical-understanding.md"}
         if name not in names:
             raise ValueError("Unknown reference")
-        return (resources / names[name]).read_text(encoding="utf-8")
+        text = (resources / names[name]).read_text(encoding="utf-8")
+        if name == "example":
+            for heading, file in (("原稿", "rewrite.original.txt"), ("终稿", "rewrite.final.txt")):
+                text += f"\n## {heading}\n\n" + (resources / "examples" / file).read_text(encoding="utf-8")
+        return text
 
     @server.tool()
     def analyze_paper(text: str, format: str = "latex", source: str = "caller-supplied") -> dict:
@@ -134,12 +140,13 @@ def build_server(resources):
                                  reader: str = "unspecified", known_nodes: list[str] | None = None,
                                  baseline: str | None = None, candidate: str | None = None,
                                  audit: dict | None = None, request: str | None = None,
-                                 learner_state: list[dict] | None = None, needs: list[dict] | None = None) -> dict:
-        """Prepare one mathematical task action. Auto follows dependency-ordered needs; no needs starts planning. A request can start without a paper. Learner records require evidence and dates. Final paper stages retain proof/audit gates."""
+                                 learner_state: list[dict] | None = None, needs: list[dict] | None = None,
+                                 attempt: dict | None = None) -> dict:
+        """Prepare one action with or without a paper. Auto follows ordered needs, otherwise plans or responds to an attempt. Use stage discover (need discovery) for method choice and practice for opt-in exercises. Submit the actual question, response and optional hint in attempt for feedback. Dated learner evidence stays separate from final paper audits."""
         result = prepare_stage(stage, source(document_id) if document_id is not None else None,
                                annotations_with_sources(annotations) if annotations is not None else None,
                                reader, known_nodes, baseline, candidate, audit, resources / "research",
-                               request, learner_state, needs)
+                               request, learner_state, needs, attempt)
         if result["stage"] in {"exposition", "editorial"}:
             result["writing_guide"] = (resources / "SKILL.md").read_text(encoding="utf-8")
         return result
