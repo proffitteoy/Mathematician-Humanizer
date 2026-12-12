@@ -16,6 +16,7 @@ except ImportError:
     SDK_AVAILABLE = False
 
 from math_reader.document import parse_document
+from style_compiler import __version__
 from style_compiler.contracts import text_hash
 from test_math_reader import PAPER, annotations
 from test_exposition import DRAFT, review, rewrite_review
@@ -85,7 +86,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(server.started)
             async with streamablehttp_client(f"http://127.0.0.1:{port}/mcp") as (read, write, _):
                 async with ClientSession(read, write) as session:
-                    await session.initialize()
+                    self.assertEqual((await session.initialize()).serverInfo.version, __version__)
                     await self.check_task_inputs(session)
                     result = await session.call_tool("prepare_mathematical_rewrite", {"text": "若条件成立，则结论成立。"})
                     self.assertFalse(result.isError)
@@ -104,7 +105,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                                       env={"PYTHONPATH": os.pathsep.join((str(ROOT / "src"), os.environ.get("PYTHONPATH", "")))})
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
-                await session.initialize()
+                self.assertEqual((await session.initialize()).serverInfo.version, __version__)
                 await self.check_task_inputs(session)
                 listing = await session.list_tools()
                 self.assertEqual(len(listing.tools), 10)
@@ -183,7 +184,7 @@ class McpTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(missing["mathematics"]["coverage"]["reviewed_arguments"], 0)
                 self.assertIn({"id": "missing_argument_record", "node": target}, missing["mathematics"]["graph_findings"])
                 task = await call("prepare_explanation_task", stage="motivation", document_id=identity, annotations=data)
-                self.assertEqual(task["prompt_version"], "2.2.0")
+                self.assertEqual(task["prompt_version"], __version__)
                 audited = await call("audit_mathematical_exposition", document_id=identity, annotations=data,
                                      baseline=DRAFT, candidate=DRAFT, review=review(doc))
                 self.assertTrue(audited["editorial_revision_allowed"])

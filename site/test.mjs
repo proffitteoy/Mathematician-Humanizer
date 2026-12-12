@@ -29,11 +29,12 @@ function review() {
     checks: ['hypotheses', 'dependencies', 'mechanisms', 'attribution', 'scope'].map(id => ({ id, status: 'pass', start: 0, end: Array.from(draft).length, quote: draft, reason: 'Synthetic protocol fixture, not an independent expert assessment', evidence: example.annotations.coverage.n6.evidence })) };
 }
 
-test('v2 discovery and every supported initialization protocol', async () => {
+test('v3 discovery and every supported initialization protocol', async () => {
   const discovered = await rpc('server/discover'); assert.deepEqual(discovered.body.result.supportedVersions, ['2026-07-28']);
   for (const protocolVersion of ['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25', '2026-07-28']) {
     const { body } = await rpc('initialize', { protocolVersion, capabilities: {}, clientInfo: { name: 'test' } });
-    assert.equal(body.result.serverInfo.version, '2.2.0'); assert.equal(body.result.protocolVersion, protocolVersion);
+    assert.equal(body.result.serverInfo.version, '3.0.0'); assert.equal(body.result.protocolVersion, protocolVersion);
+    assert.equal(body.result.serverInfo.title, 'Mathematician Humanizer v3');
   }
   const list = await rpc('tools/list'); assert.equal(list.body.result.tools.length, 10);
   for (const tool of list.body.result.tools) { assert.equal(tool.inputSchema.additionalProperties, false); assert.equal(tool.annotations.readOnlyHint, true); }
@@ -42,6 +43,9 @@ test('v2 discovery and every supported initialization protocol', async () => {
 test('health and guide identify a working tree preview separately from a pinned build', async () => {
   const health = await (await worker.fetch(new Request('https://humanizer.example/health'))).json();
   const guide = await call('get_writing_guide');
+  const home = await (await worker.fetch(new Request('https://humanizer.example/'))).text();
+  assert.ok(home.includes('v' + manifest.version));
+  assert.equal(health.server_version, manifest.version);
   assert.equal(health.preview, manifest.preview);
   assert.equal(health.base_commit, manifest.commit);
   assert.equal(health.source_commit, manifest.preview ? null : manifest.commit);
@@ -49,8 +53,8 @@ test('health and guide identify a working tree preview separately from a pinned 
   assert.equal(guide.includes('Working tree preview'), manifest.preview);
 });
 
-test('full v2 skill, all 26 rules and upstream license remain available', async () => {
-  const guide = await call('get_writing_guide'); assert.match(guide, /Skill version: 2\.2\.0/);
+test('full v3 skill, all 26 rules and upstream license remain available', async () => {
+  const guide = await call('get_writing_guide'); assert.match(guide, /Skill version: 3\.0\.0/);
   const original = guide.slice(guide.indexOf('\n\n') + 2);
   assert.equal(original.match(/^  version: "([^"]+)"\r?$/m)?.[1], manifest.version);
   assert.equal(manifest.prompt_version, manifest.version);
@@ -82,7 +86,7 @@ test('source-bound graph, prerequisites and canonical reconstruction hash match 
   assert.deepEqual(await reconstruct(doc, example.annotations), example.graph);
   const task = await call('prepare_explanation_task', { paper: example.paper, stage: 'exposition', annotations: example.annotations, known_nodes: ['n1'] });
   assert.deepEqual(task.explanation_order, ['n2', 'n4', 'n6']); assert.ok(task.reconstruction.prerequisite_order.includes('n1'));
-  assert.equal(task.prompt_version, '2.2.0'); assert.ok(task.writing_guide.includes('### 26.'));
+  assert.equal(task.prompt_version, '3.0.0'); assert.ok(task.writing_guide.includes('### 26.'));
 });
 
 test('one mathematical task routes by current needs and matches Python without a paper', async () => {

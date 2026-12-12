@@ -162,7 +162,7 @@ else:
 
 ### 托管 MCP
 
-[README 的 MCP 连接入口](../README.md#hosted-mcp)提供显式选择的远程用法。当前源码为 2.2.0；Sites 站点的实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
+[README 的 MCP 连接入口](../README.md#hosted-mcp)提供显式选择的远程用法。当前源码为 3.0.0；Sites 站点的实际版本与来源以 `/health` 为准，本地 skill 安装仍不涉及远程调用。
 
 托管服务保留固定 Git 来源和全部许可。实际工具列表与 source_commit 由 `/health` 返回，仓库变更不会自动部署。Sites 为 `/mcp` 做 OAuth 身份验证，现有个人插件复用原连接；匿名直连返回带资源发现地址的 401。早期 0.2.1 的 No Auth 说明已由实际连接结果取代，不改变站点公开访问范围。
 
@@ -178,7 +178,7 @@ MCP 适配层的构建与协议测试、ChatGPT 的工具扫描与实际调用�
 
 `prepare_explanation_task` 载入版本化 Prompt 并执行对应门槛；`audit_mathematical_exposition` 执行图、内容保护与实际统计。原来的三个入口仍保留，兼容改写入口现在返回真实表层量，但不会由短文改写自动产生论文图。
 
-### v2 托管 Worker 适配
+### v3 托管 Worker 适配
 
 `site/worker.mjs` 实现 Cloudflare Worker 的无状态版本，`site/build.py` 从当前 Git 提交导出完整 skill、阶段 Prompt、许可、冻结参考及 Unicode 15.0 测量表，不调用其他模型或下载资料。分发文档通过 `git show <commit>:<path>` 读取固定提交的 blob，避免 Windows 工作区换行转换冒充原始提交字节。构建需要 Python 3.12（Unicode 15.0.0）和 Node；运行时不需要 Python。`python site/build.py` 与 `node --test site/test.mjs` 核对解析、图、规范哈希及八项量测与 Python 合成基准的一致性，不代表任意论文的数学语义验证。
 

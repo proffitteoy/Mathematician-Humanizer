@@ -1,6 +1,6 @@
 # 数学理解与讲解的 Prompt 工程
 
-当前 Prompt 版本为 `2.2.0`，可执行正文位于 [prompts.py](../src/math_exposition/prompts.py)。这里说明设计依据、数据合同、交接门槛、实例与评价；[研究报告](proof-understanding-research.md)记录实际正文阅读、比较、限制和数学案例。每次调用围绕同一数学目标准备当前动作，涉及原文时携带实际证据。
+当前 Prompt 版本为 `3.0.0`，可执行正文位于 [prompts.py](../src/math_exposition/prompts.py)。这里说明设计依据、数据合同、交接门槛、实例与评价；[研究报告](proof-understanding-research.md)记录实际正文阅读、比较、限制和数学案例。每次调用围绕同一数学目标准备当前动作，涉及原文时携带实际证据。
 
 ## 目标、职责与可验证范围
 

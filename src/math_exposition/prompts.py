@@ -1,6 +1,6 @@
 """Versioned stage prompts. Model reasoning is returned as checkable mathematical artifacts."""
 
-PROMPT_VERSION = "2.2.0"
+PROMPT_VERSION = "3.0.0"
 
 # Needs are ordered by the caller's current mathematical dependencies, not by keywords.
 NEED_STAGES = {"background": "example", "source": "literature", "derivation": "derive",

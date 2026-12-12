@@ -6,6 +6,7 @@ import uuid
 
 from math_reader.document import parse_document
 from math_reader.graph import reconstruct
+from style_compiler import __version__
 from .prompts import CONTROLLER, PROMPT_VERSION
 from .workflow import ATTEMPT_SCHEMA, audit_exposition, audit_rewrite as check_rewrite, prepare_rewrite, prepare_stage
 
@@ -40,7 +41,9 @@ def build_server(resources):
             return await super().call_tool(name, arguments)
 
     resources = Path(resources)
-    server = RewriteServer("Mathematician Humanizer v2", instructions=CONTROLLER, host="127.0.0.1", port=8765)
+    server = RewriteServer(f"Mathematician Humanizer v{__version__.split('.')[0]}", instructions=CONTROLLER, host="127.0.0.1", port=8765)
+    # FastMCP otherwise advertises the installed MCP SDK version during initialize.
+    server._mcp_server.version = __version__
     documents, uploads = {}, {}
     max_chars = 2_000_000
 

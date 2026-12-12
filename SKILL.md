@@ -6,7 +6,7 @@ description: |
   用于理论学习、数学论文阅读、证明与反例、方法分析和中英文数学文本改写。
   用户要求数学论证重建、数学博客式改写或 mathematician-humanizer 时使用。
 metadata:
-  version: "2.2.0"
+  version: "3.0.0"
 ---
 
 # Mathematician Humanizer

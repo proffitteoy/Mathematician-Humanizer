@@ -1,16 +1,16 @@
-# Mathematician Humanizer v2
+# Mathematician Humanizer v3
 
 [English](README.md) · 简体中文
 
-从可手算的例子和读者背景出发，学习数学理论、重建论文论证、独立推导与验证，再组织清楚的讲解。知识衔接、检索、算例、证明和表达围绕同一数学目标推进。支持中文和英文，也可用于已有数学文本的改写。当前源码版本：**2.2.0**，实际部署版本与来源提交见[服务状态](https://mathematician-humanizer.proffitteoy.chatgpt.site/health)。
+从可手算的例子和读者背景出发，学习数学理论、重建论文论证、独立推导与验证，再组织清楚的讲解。知识衔接、检索、算例、证明和表达围绕同一数学目标推进。支持中文和英文，也可用于已有数学文本的改写。当前源码版本为 **3.0.0**，实际部署版本与来源提交见[服务状态](https://mathematician-humanizer.proffitteoy.chatgpt.site/health)。
 
 表达规则改编自 [Humanizer 3.1.0](https://github.com/blader/humanizer/tree/225a6f39ac85f76ee48dbad772ea4abe4ed6c9d8)，保留全部 26 项主题及 [Siqi Chen（2025）的 MIT 通知](references/upstream-LICENSE.txt)；本项目增补数学理解协议和论证习惯。
 
-[在线使用](https://mathematician-humanizer.proffitteoy.chatgpt.site/) · [快速开始](#快速开始) · [示例](#讲解示例) · [文档](#文档) · [变更记录](CHANGELOG.md)
+[在线使用](https://mathematician-humanizer.proffitteoy.chatgpt.site/) · [下载技能包](https://github.com/proffitteoy/Mathematician-Humanizer/releases/download/v3.0.0/mathematician-humanizer-3.0.0.zip) · [快速开始](#快速开始) · [示例](#讲解示例) · [文档](#文档) · [变更记录](CHANGELOG.md)
 
 ## 快速开始
 
-在 ChatGPT 或 Codex 中启用 **Mathematician Humanizer v2** 插件，附上论文原文或已核对的提取文本，并说明读者背景：
+在 ChatGPT 或 Codex 中启用 **Mathematician Humanizer** 插件，附上论文原文或已核对的提取文本，并说明读者背景：
 
 ```text
 从一个可手算的最小非平凡例子出发，带我理解这篇论文的核心构造。
